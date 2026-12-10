@@ -1,43 +1,26 @@
 import { useEffect, useState } from 'react'
 import type {
   FitMode,
-  LibraryShelf,
   PagedLayout,
   PreloadMode,
   ReadingDirection,
   ReadingMode,
   Settings
 } from '@shared/types'
-import { api } from '../api'
 import { errorMessage } from '../utils/format'
 import { Icon } from './Icon'
 
 interface SettingsDialogProps {
   settings: Settings
-  comicCount: number
   onClose: () => void
   onApply: (patch: Partial<Settings>) => Promise<void>
-  onRescan: () => Promise<void>
 }
 
-type BusyState = 'idle' | 'pick-shelf' | 'pick-single' | 'apply' | 'rescan'
+type BusyState = 'idle' | 'apply'
 
 interface Option<T extends string> {
   value: T
   label: string
-}
-
-function sameLibrary(a: Settings, b: Settings): boolean {
-  if (a.shelves.length !== b.shelves.length) return false
-  if (!a.shelves.every((shelf, index) => shelf.rootPath === b.shelves[index]?.rootPath)) {
-    return false
-  }
-  if (a.singleComics.length !== b.singleComics.length) return false
-  return a.singleComics.every((comicPath, index) => comicPath === b.singleComics[index])
-}
-
-function folderName(folderPath: string): string {
-  return folderPath.split(/[\\/]/).filter(Boolean).pop() ?? folderPath
 }
 
 function Segmented<T extends string>({
@@ -103,10 +86,8 @@ function formatMemory(megabytes: number): string {
 
 export function SettingsDialog({
   settings,
-  comicCount,
   onClose,
-  onApply,
-  onRescan
+  onApply
 }: SettingsDialogProps) {
   const [draft, setDraft] = useState<Settings>(settings)
   const [busy, setBusy] = useState<BusyState>('idle')
@@ -124,109 +105,6 @@ export function SettingsDialog({
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
-  const pickShelf = async (): Promise<void> => {
-    setBusy('pick-shelf')
-    setLocalError(null)
-    try {
-      const root = await api.pickLibraryFolder()
-      if (!root) return
-      setDraft((current) => {
-        if (
-          current.shelves.some(
-            (shelf) => shelf.rootPath.toLowerCase() === root.toLowerCase()
-          )
-        ) {
-          return current
-        }
-        const shelf: LibraryShelf = {
-          id: root,
-          name: folderName(root),
-          rootPath: root
-        }
-        return { ...current, shelves: [...current.shelves, shelf] }
-      })
-    } catch (error) {
-      setLocalError(errorMessage(error))
-    } finally {
-      setBusy('idle')
-    }
-  }
-
-  const pickSingle = async (): Promise<void> => {
-    setBusy('pick-single')
-    setLocalError(null)
-    try {
-      const roots = await api.pickLibraryFolders()
-      if (roots.length === 0) return
-      const result = await api.inspectComics(roots)
-      const paths = result.comics.map((comic) => comic.folderPath)
-      if (paths.length === 0) {
-        setLocalError('所选文件夹及其子文件夹里没有支持的图片')
-        return
-      }
-      setDraft((current) => {
-        const existing = new Set(
-          current.singleComics.map((item) => item.toLowerCase())
-        )
-        const next = [...current.singleComics]
-        for (const folderPath of paths) {
-          const key = folderPath.toLowerCase()
-          if (existing.has(key)) continue
-          existing.add(key)
-          next.push(folderPath)
-        }
-        return next.length === current.singleComics.length
-          ? current
-          : { ...current, singleComics: next }
-      })
-    } catch (error) {
-      setLocalError(errorMessage(error))
-    } finally {
-      setBusy('idle')
-    }
-  }
-
-  const renameShelf = (id: string, name: string): void => {
-    setDraft((current) => ({
-      ...current,
-      shelves: current.shelves.map((shelf) =>
-        shelf.id === id ? { ...shelf, name } : shelf
-      )
-    }))
-  }
-
-  const removeShelf = (id: string): void => {
-    setDraft((current) => ({
-      ...current,
-      shelves: current.shelves.filter((shelf) => shelf.id !== id)
-    }))
-  }
-
-  const removeSingle = (comicPath: string): void => {
-    setDraft((current) => ({
-      ...current,
-      singleComics: current.singleComics.filter((item) => item !== comicPath)
-    }))
-  }
-
-  const openFolder = (folderPath: string): void => {
-    void api
-      .openFolder(folderPath)
-      .catch((error) => setLocalError(errorMessage(error)))
-  }
-
-  const rescan = async (): Promise<void> => {
-    setBusy('rescan')
-    setLocalError(null)
-    try {
-      await onRescan()
-    } catch (error) {
-      setLocalError(errorMessage(error))
-    } finally {
-      setBusy('idle')
-    }
-  }
-
   const apply = async (): Promise<void> => {
     setBusy('apply')
     setLocalError(null)
@@ -239,7 +117,6 @@ export function SettingsDialog({
     }
   }
 
-  const libraryChanged = !sameLibrary(draft, settings)
   const busyNow = busy !== 'idle'
 
   return (
@@ -270,121 +147,6 @@ export function SettingsDialog({
         </div>
 
         <div className="settings-body">
-          <section className="settings-section">
-            <div className="section-title">
-              <h3>漫画库</h3>
-              <span>{comicCount} 本漫画</span>
-            </div>
-
-            <div className="settings-subhead">
-              <span>书架</span>
-              <button
-                className="text-button"
-                onClick={() => void pickShelf()}
-                disabled={busyNow}
-                type="button"
-              >
-                + 添加书架
-              </button>
-            </div>
-
-            <div className="shelf-setting-list">
-              {draft.shelves.length === 0 && (
-                <div className="library-empty-line">未添加书架</div>
-              )}
-              {draft.shelves.map((shelf) => (
-                <div className="shelf-setting-row" key={shelf.id}>
-                  <Icon name="book" size={13} />
-                  <input
-                    className="shelf-name-input"
-                    value={shelf.name}
-                    onChange={(event) => renameShelf(shelf.id, event.target.value)}
-                    placeholder="书架名称"
-                    aria-label="书架名称"
-                  />
-                  <span className="folder-path" title={shelf.rootPath}>
-                    {shelf.rootPath}
-                  </span>
-                  <button
-                    className="folder-action"
-                    onClick={() => openFolder(shelf.rootPath)}
-                    title="打开目录"
-                    type="button"
-                  >
-                    <Icon name="external" size={13} />
-                  </button>
-                  <button
-                    className="folder-action"
-                    onClick={() => removeShelf(shelf.id)}
-                    title="移除书架"
-                    type="button"
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="settings-subhead">
-              <span>单本漫画</span>
-              <button
-                className="text-button"
-                onClick={() => void pickSingle()}
-                disabled={busyNow}
-                type="button"
-              >
-                + 添加单本漫画
-              </button>
-            </div>
-
-            <div className="shelf-setting-list">
-              {draft.singleComics.length === 0 && (
-                <div className="library-empty-line">未添加单本漫画</div>
-              )}
-              {draft.singleComics.map((comicPath) => (
-                <div className="single-setting-row" key={comicPath}>
-                  <Icon name="image" size={13} />
-                  <span className="folder-path" title={comicPath}>
-                    {comicPath}
-                  </span>
-                  <button
-                    className="folder-action"
-                    onClick={() => openFolder(comicPath)}
-                    title="打开目录"
-                    type="button"
-                  >
-                    <Icon name="external" size={13} />
-                  </button>
-                  <button
-                    className="folder-action"
-                    onClick={() => removeSingle(comicPath)}
-                    title="移除单本漫画"
-                    type="button"
-                  >
-                    <Icon name="close" size={13} />
-                  </button>
-                </div>
-              ))}
-            </div>
-
-            <div className="button-row settings-actions">
-              <button
-                className="ghost-button"
-                onClick={() => void rescan()}
-                disabled={busyNow || libraryChanged}
-                title={libraryChanged ? '保存后会重新扫描' : undefined}
-                type="button"
-              >
-                <Icon name="refresh" size={14} className={busy === 'rescan' ? 'spin' : ''} />
-                {busy === 'rescan' ? '扫描中' : '重新扫描'}
-              </button>
-            </div>
-
-            <p className="field-hint">
-              每个书架会递归扫描根文件夹下的所有层级，包含图片的文件夹视为一本漫画；单本漫画会递归扫描所选文件夹及其子文件夹，每个含图片的文件夹作为一本漫画。
-            </p>
-          </section>
-
           <section className="settings-section">
             <div className="section-title">
               <h3>阅读</h3>

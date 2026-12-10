@@ -371,11 +371,6 @@ export default function App() {
     )
   }
 
-  const totalComics = scan
-    ? scan.shelves.reduce((total, shelf) => total + shelf.comics.length, 0) +
-      scan.singles.length
-    : 0
-
   return (
     <div className="app-root">
       <Bookshelf
@@ -410,10 +405,8 @@ export default function App() {
       {settingsOpen && settings && (
         <SettingsDialog
           settings={settings}
-          comicCount={totalComics}
           onClose={() => setSettingsOpen(false)}
           onApply={applySettings}
-          onRescan={rescan}
         />
       )}
 

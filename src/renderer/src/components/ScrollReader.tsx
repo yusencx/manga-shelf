@@ -55,7 +55,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     const [firstAspect, setFirstAspect] = useState<number | null>(null)
     const [containerWidth, setContainerWidth] = useState(0)
     const [nearPages, setNearPages] = useState<Set<number>>(
-      () => new Set([0, 1])
+      () => new Set([initialPage])
     )
 
     const report = useCallback(
@@ -311,7 +311,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
                   index={index}
                   enabled={nearPages.has(index)}
                   onFirstLoad={
-                    index === 0
+                    index === initialPage
                       ? (image) => {
                           if (image.naturalWidth > 0 && image.naturalHeight > 0) {
                             setFirstAspect(image.naturalWidth / image.naturalHeight)
