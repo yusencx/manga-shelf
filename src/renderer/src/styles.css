@@ -1441,7 +1441,11 @@ input[type="range"] {
   height: 52px;
   gap: 8px;
   padding: 0 12px;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  background: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, var(--reader-chrome-alpha, 0.72)),
+    rgba(0, 0, 0, 0)
+  );
 }
 
 .reader-bottom {
@@ -1450,7 +1454,11 @@ input[type="range"] {
   justify-content: space-between;
   gap: 14px;
   padding: 0 18px;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.72), rgba(0, 0, 0, 0));
+  background: linear-gradient(
+    to top,
+    rgba(0, 0, 0, var(--reader-chrome-alpha, 0.72)),
+    rgba(0, 0, 0, 0)
+  );
 }
 
 .reader-chrome.is-hidden {

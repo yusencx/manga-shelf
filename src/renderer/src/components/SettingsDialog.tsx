@@ -429,6 +429,29 @@ export function SettingsDialog({
             <p className="field-hint">
               黑边：两侧保持黑色，翻页内容裁切在页面区域内；相邻页：两侧显示前后漫画页。
             </p>
+
+            <div className="field-block">
+              <div className="field-line">
+                <span>上下渐变遮罩</span>
+                <strong>
+                  {Math.round((draft.chromeGradientOpacity ?? 1) * 100)}%
+                </strong>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round((draft.chromeGradientOpacity ?? 1) * 100)}
+                onChange={(event) =>
+                  update('chromeGradientOpacity', Number(event.target.value) / 100)
+                }
+                aria-label="上下渐变遮罩强度"
+              />
+              <p className="field-hint">
+                控制阅读器顶部和底部渐变遮罩的强度，0% 为完全透明，100% 为默认。
+              </p>
+            </div>
           </section>
 
           <section className="settings-section">

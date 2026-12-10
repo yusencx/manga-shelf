@@ -12,7 +12,10 @@ export const DEFAULT_SETTINGS: Settings = {
   pagedLayout: 'matte',
   preloadMode: 'auto',
   preloadCount: 12,
-  memoryBudgetMB: 1024
+  memoryBudgetMB: 1024,
+  chromeGradientOpacity: 1,
+  pagedZoom: 1,
+  scrollZoom: 1
 }
 
 export class JsonFile<T extends object> {

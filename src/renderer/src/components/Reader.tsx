@@ -18,6 +18,7 @@ interface ReaderProps {
   detail: ComicDetail
   settings: Settings
   initialProgress?: ReadingProgress
+  onZoomChange: (zoom: { paged: number; scroll: number }) => void
   onClose: (progress: ReadingProgress) => void
 }
 
@@ -70,12 +71,13 @@ export function Reader({
   detail,
   settings,
   initialProgress,
+  onZoomChange,
   onClose
 }: ReaderProps): React.JSX.Element {
   const total = detail.pages.length
   const savedPage = clamp(initialProgress?.page ?? 0, 0, Math.max(0, total - 1))
-  const initialPagedZoom = clampZoom(initialProgress?.zoom?.paged ?? 1)
-  const initialScrollZoom = clampZoom(initialProgress?.zoom?.scroll ?? 1)
+  const initialPagedZoom = clampZoom(settings.pagedZoom ?? 1)
+  const initialScrollZoom = clampZoom(settings.scrollZoom ?? 1)
 
   const [mode, setMode] = useState<ReadingMode>(settings.defaultMode)
   const [direction, setDirection] = useState<ReadingDirection>(settings.direction)
@@ -98,13 +100,13 @@ export function Reader({
   const scrollRef = useRef<ScrollReaderHandle>(null)
   const hideTimerRef = useRef<number | undefined>(undefined)
   const wheelZoomAtRef = useRef(0)
+  const zoomSaveTimerRef = useRef<number | undefined>(undefined)
   const scrollRatioRef = useRef(initialProgress?.ratio ?? 0)
   const progressRef = useRef<ReadingProgress>({
     page: savedPage,
     total,
     ratio: initialProgress?.ratio ?? 0,
-    updatedAt: Date.now(),
-    zoom: { paged: initialPagedZoom, scroll: initialScrollZoom }
+    updatedAt: Date.now()
   })
 
   const clearHideTimer = useCallback((): void => {
@@ -149,13 +151,9 @@ export function Reader({
       page,
       total,
       ratio: clamp(ratio, 0, 1),
-      updatedAt: Date.now(),
-      zoom: {
-        paged: clampZoom(zoomByModeRef.current.paged),
-        scroll: clampZoom(zoomByModeRef.current.scroll)
-      }
+      updatedAt: Date.now()
     }
-  }, [mode, page, total, zoom])
+  }, [mode, page, total])
 
   useEffect(() => {
     const progress = buildProgress()
@@ -241,13 +239,48 @@ export function Reader({
     }
   }, [mode])
 
+  const flushZoom = useCallback((): void => {
+    if (zoomSaveTimerRef.current !== undefined) {
+      window.clearTimeout(zoomSaveTimerRef.current)
+      zoomSaveTimerRef.current = undefined
+    }
+    onZoomChange({
+      paged: clampZoom(zoomByModeRef.current.paged),
+      scroll: clampZoom(zoomByModeRef.current.scroll)
+    })
+  }, [onZoomChange])
+
+  const scheduleZoomSave = useCallback((): void => {
+    if (zoomSaveTimerRef.current !== undefined) {
+      window.clearTimeout(zoomSaveTimerRef.current)
+    }
+    zoomSaveTimerRef.current = window.setTimeout(() => {
+      zoomSaveTimerRef.current = undefined
+      flushZoom()
+    }, 300)
+  }, [flushZoom])
+
+  useEffect(() => {
+    return () => {
+      if (zoomSaveTimerRef.current !== undefined) {
+        window.clearTimeout(zoomSaveTimerRef.current)
+        zoomSaveTimerRef.current = undefined
+        onZoomChange({
+          paged: clampZoom(zoomByModeRef.current.paged),
+          scroll: clampZoom(zoomByModeRef.current.scroll)
+        })
+      }
+    }
+  }, [onZoomChange])
+
   const applyZoom = useCallback(
     (next: number): void => {
       const value = clampZoom(next)
       zoomByModeRef.current[mode] = value
       setZoom(value)
+      scheduleZoomSave()
     },
-    [mode]
+    [mode, scheduleZoomSave]
   )
 
   const zoomIn = useCallback((): void => {
@@ -326,6 +359,7 @@ export function Reader({
   }, [])
 
   const close = useCallback((): void => {
+    flushZoom()
     const progress: ReadingProgress = { ...buildProgress(), updatedAt: Date.now() }
     progressRef.current = progress
     void api.saveProgress(detail.summary.folderPath, progress).catch(() => undefined)
@@ -333,7 +367,7 @@ export function Reader({
       void document.exitFullscreen().catch(() => undefined)
     }
     onClose(progress)
-  }, [buildProgress, detail.summary.folderPath, onClose])
+  }, [buildProgress, detail.summary.folderPath, flushZoom, onClose])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -482,6 +516,11 @@ export function Reader({
     <div
       ref={rootRef}
       className={`reader ${uiVisible ? '' : 'ui-hidden'} ${fullscreen ? 'is-fullscreen' : ''}`}
+      style={
+        {
+          '--reader-chrome-alpha': `${0.72 * (settings.chromeGradientOpacity ?? 1)}`
+        } as React.CSSProperties
+      }
       onMouseMove={handleMouseMove}
     >
       {mode === 'paged' ? (

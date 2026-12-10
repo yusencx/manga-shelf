@@ -335,6 +335,33 @@ export default function App() {
     [scanCurrentLibrary, settings]
   )
 
+  const saveZoom = useCallback(
+    async (zoom: { paged: number; scroll: number }): Promise<void> => {
+      setSettings((current) =>
+        current
+          ? { ...current, pagedZoom: zoom.paged, scrollZoom: zoom.scroll }
+          : current
+      )
+      try {
+        const next = await api.updateSettings({
+          pagedZoom: zoom.paged,
+          scrollZoom: zoom.scroll
+        })
+        setSettings(next)
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    []
+  )
+
+  const handleZoomChange = useCallback(
+    (zoom: { paged: number; scroll: number }): void => {
+      void saveZoom(zoom)
+    },
+    [saveZoom]
+  )
+
   if (!ready) {
     return (
       <div className="boot-screen">
@@ -375,6 +402,7 @@ export default function App() {
           detail={view.detail}
           settings={settings}
           initialProgress={progress[view.detail.summary.folderPath]}
+          onZoomChange={handleZoomChange}
           onClose={closeReader}
         />
       )}

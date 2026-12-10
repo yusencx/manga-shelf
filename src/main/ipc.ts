@@ -117,22 +117,22 @@ function sanitizeSettingsPatch(input: unknown): Partial<Settings> {
     patch.memoryBudgetMB = clamp(Math.round(raw.memoryBudgetMB), 256, 8192)
   }
 
+  if (
+    typeof raw.chromeGradientOpacity === 'number' &&
+    Number.isFinite(raw.chromeGradientOpacity)
+  ) {
+    patch.chromeGradientOpacity =
+      Math.round(clamp(raw.chromeGradientOpacity, 0, 1) * 100) / 100
+  }
+
+  if (typeof raw.pagedZoom === 'number' && Number.isFinite(raw.pagedZoom)) {
+    patch.pagedZoom = Math.round(clamp(raw.pagedZoom, 0.25, 2) * 100) / 100
+  }
+  if (typeof raw.scrollZoom === 'number' && Number.isFinite(raw.scrollZoom)) {
+    patch.scrollZoom = Math.round(clamp(raw.scrollZoom, 0.25, 2) * 100) / 100
+  }
+
   return patch
-}
-
-function sanitizeZoom(input: unknown): ReadingProgress['zoom'] {
-  if (!input || typeof input !== 'object') return undefined
-  const raw = input as Record<string, unknown>
-  const zoom: NonNullable<ReadingProgress['zoom']> = {}
-
-  if (typeof raw.paged === 'number' && Number.isFinite(raw.paged)) {
-    zoom.paged = Math.round(clamp(raw.paged, 0.25, 2) * 100) / 100
-  }
-  if (typeof raw.scroll === 'number' && Number.isFinite(raw.scroll)) {
-    zoom.scroll = Math.round(clamp(raw.scroll, 0.25, 2) * 100) / 100
-  }
-
-  return Object.keys(zoom).length > 0 ? zoom : undefined
 }
 
 function sanitizeProgress(input: unknown): ReadingProgress | null {
@@ -147,14 +147,12 @@ function sanitizeProgress(input: unknown): ReadingProgress | null {
   const pageValue = typeof raw.page === 'number' && Number.isFinite(raw.page) ? raw.page : 0
   const ratioValue =
     typeof raw.ratio === 'number' && Number.isFinite(raw.ratio) ? raw.ratio : 0
-  const zoom = sanitizeZoom(raw.zoom)
 
   return {
     page: clamp(Math.floor(pageValue), 0, total - 1),
     total,
     ratio: clamp(ratioValue, 0, 1),
-    updatedAt: Date.now(),
-    ...(zoom ? { zoom } : {})
+    updatedAt: Date.now()
   }
 }
 

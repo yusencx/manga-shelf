@@ -78,6 +78,9 @@ export interface Settings {
   preloadMode: PreloadMode
   preloadCount: number
   memoryBudgetMB: number
+  chromeGradientOpacity: number
+  pagedZoom: number
+  scrollZoom: number
 }
 
 export interface ReadingProgress {
@@ -85,10 +88,6 @@ export interface ReadingProgress {
   total: number
   ratio: number
   updatedAt: number
-  zoom?: {
-    paged?: number
-    scroll?: number
-  }
 }
 
 export type ProgressMap = Record<string, ReadingProgress>
