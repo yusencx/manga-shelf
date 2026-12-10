@@ -1,0 +1,256 @@
+import { dialog, ipcMain, shell } from 'electron'
+import type { BrowserWindow, OpenDialogOptions } from 'electron'
+import { basename, isAbsolute, resolve } from 'node:path'
+import type {
+  FitMode,
+  LibraryShelf,
+  PagedLayout,
+  PreloadMode,
+  ReadingDirection,
+  ReadingMode,
+  ReadingProgress,
+  Settings
+} from '@shared/types'
+import {
+  clearLibraryCache,
+  getComicDetail,
+  getLibraryRoots,
+  inspectComic,
+  inspectComics,
+  isPathInsideAny,
+  scanLibrary
+} from './scanner'
+import type { Stores } from './store'
+
+const READING_MODES: readonly ReadingMode[] = ['paged', 'scroll']
+const READING_DIRECTIONS: readonly ReadingDirection[] = ['ltr', 'rtl']
+const FIT_MODES: readonly FitMode[] = ['contain', 'width', 'height']
+const PAGED_LAYOUTS: readonly PagedLayout[] = ['matte', 'adjacent']
+const PRELOAD_MODES: readonly PreloadMode[] = ['auto', 'count', 'all']
+
+function isOneOf<T extends string>(value: unknown, options: readonly T[]): value is T {
+  return typeof value === 'string' && options.includes(value as T)
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value))
+}
+
+function sameLibrary(a: Settings, b: Settings): boolean {
+  if (a.shelves.length !== b.shelves.length) return false
+  for (let index = 0; index < a.shelves.length; index += 1) {
+    if (a.shelves[index].rootPath !== b.shelves[index].rootPath) return false
+  }
+  if (a.singleComics.length !== b.singleComics.length) return false
+  return a.singleComics.every((comicPath, index) => comicPath === b.singleComics[index])
+}
+
+function requireAbsolutePath(value: unknown, label: string): string {
+  if (typeof value !== 'string' || !value.trim() || !isAbsolute(value)) {
+    throw new Error(`${label}无效`)
+  }
+  return resolve(value)
+}
+
+function sanitizeSettingsPatch(input: unknown): Partial<Settings> {
+  if (!input || typeof input !== 'object') return {}
+  const raw = input as Record<string, unknown>
+  const patch: Partial<Settings> = {}
+
+  if ('shelves' in raw && Array.isArray(raw.shelves)) {
+    const shelves: LibraryShelf[] = []
+    const seen = new Set<string>()
+
+    for (const item of raw.shelves) {
+      if (!item || typeof item !== 'object') continue
+      const record = item as Record<string, unknown>
+      if (
+        typeof record.rootPath !== 'string' ||
+        !record.rootPath.trim() ||
+        !isAbsolute(record.rootPath)
+      ) {
+        continue
+      }
+
+      const rootPath = resolve(record.rootPath)
+      const key = process.platform === 'win32' ? rootPath.toLowerCase() : rootPath
+      if (seen.has(key)) continue
+      seen.add(key)
+
+      const name =
+        typeof record.name === 'string' && record.name.trim()
+          ? record.name.trim().slice(0, 80)
+          : basename(rootPath)
+      shelves.push({ id: rootPath, name, rootPath })
+    }
+
+    patch.shelves = shelves.slice(0, 100)
+  }
+
+  if ('singleComics' in raw && Array.isArray(raw.singleComics)) {
+    const singles: string[] = []
+    const seen = new Set<string>()
+
+    for (const value of raw.singleComics) {
+      if (typeof value !== 'string' || !value.trim() || !isAbsolute(value)) continue
+      const resolved = resolve(value)
+      const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      if (seen.has(key)) continue
+      seen.add(key)
+      singles.push(resolved)
+    }
+
+    patch.singleComics = singles.slice(0, 500)
+  }
+
+  if (isOneOf(raw.defaultMode, READING_MODES)) patch.defaultMode = raw.defaultMode
+  if (isOneOf(raw.direction, READING_DIRECTIONS)) patch.direction = raw.direction
+  if (isOneOf(raw.fitMode, FIT_MODES)) patch.fitMode = raw.fitMode
+  if (isOneOf(raw.pagedLayout, PAGED_LAYOUTS)) patch.pagedLayout = raw.pagedLayout
+  if (isOneOf(raw.preloadMode, PRELOAD_MODES)) patch.preloadMode = raw.preloadMode
+
+  if (typeof raw.preloadCount === 'number' && Number.isFinite(raw.preloadCount)) {
+    patch.preloadCount = clamp(Math.round(raw.preloadCount), 1, 200)
+  }
+
+  if (typeof raw.memoryBudgetMB === 'number' && Number.isFinite(raw.memoryBudgetMB)) {
+    patch.memoryBudgetMB = clamp(Math.round(raw.memoryBudgetMB), 256, 8192)
+  }
+
+  return patch
+}
+
+function sanitizeZoom(input: unknown): ReadingProgress['zoom'] {
+  if (!input || typeof input !== 'object') return undefined
+  const raw = input as Record<string, unknown>
+  const zoom: NonNullable<ReadingProgress['zoom']> = {}
+
+  if (typeof raw.paged === 'number' && Number.isFinite(raw.paged)) {
+    zoom.paged = Math.round(clamp(raw.paged, 0.25, 2) * 100) / 100
+  }
+  if (typeof raw.scroll === 'number' && Number.isFinite(raw.scroll)) {
+    zoom.scroll = Math.round(clamp(raw.scroll, 0.25, 2) * 100) / 100
+  }
+
+  return Object.keys(zoom).length > 0 ? zoom : undefined
+}
+
+function sanitizeProgress(input: unknown): ReadingProgress | null {
+  if (!input || typeof input !== 'object') return null
+  const raw = input as Record<string, unknown>
+  const total =
+    typeof raw.total === 'number' && Number.isFinite(raw.total)
+      ? Math.max(1, Math.floor(raw.total))
+      : 0
+  if (!total) return null
+
+  const pageValue = typeof raw.page === 'number' && Number.isFinite(raw.page) ? raw.page : 0
+  const ratioValue =
+    typeof raw.ratio === 'number' && Number.isFinite(raw.ratio) ? raw.ratio : 0
+  const zoom = sanitizeZoom(raw.zoom)
+
+  return {
+    page: clamp(Math.floor(pageValue), 0, total - 1),
+    total,
+    ratio: clamp(ratioValue, 0, 1),
+    updatedAt: Date.now(),
+    ...(zoom ? { zoom } : {})
+  }
+}
+
+export function registerIpcHandlers(
+  stores: Stores,
+  getWindow: () => BrowserWindow | null
+): void {
+  ipcMain.handle('library:pick', async () => {
+    const window = getWindow()
+    const options: OpenDialogOptions = {
+      title: '选择文件夹',
+      buttonLabel: '选择',
+      defaultPath: stores.settings.get().shelves[0]?.rootPath ?? undefined,
+      properties: ['openDirectory']
+    }
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('library:pickMany', async () => {
+    const window = getWindow()
+    const settings = stores.settings.get()
+    const options: OpenDialogOptions = {
+      title: '选择漫画文件夹（可多选）',
+      buttonLabel: '导入',
+      defaultPath:
+        settings.singleComics[0] ?? settings.shelves[0]?.rootPath ?? undefined,
+      properties: ['openDirectory', 'multiSelections']
+    }
+    const result = window
+      ? await dialog.showOpenDialog(window, options)
+      : await dialog.showOpenDialog(options)
+    return result.canceled ? [] : result.filePaths
+  })
+
+  ipcMain.handle('library:inspectComics', async (_event, input: unknown) => {
+    if (!Array.isArray(input)) throw new Error('漫画文件夹列表无效')
+    const folderPaths: string[] = []
+    for (const value of input) {
+      if (typeof value !== 'string' || !value.trim() || !isAbsolute(value)) continue
+      folderPaths.push(resolve(value))
+    }
+    return inspectComics(folderPaths, { recursive: true })
+  })
+
+  ipcMain.handle('library:scan', async () => {
+    return scanLibrary(stores.settings.get())
+  })
+
+  ipcMain.handle('library:inspectComic', async (_event, folderPathInput: unknown) => {
+    const folderPath = requireAbsolutePath(folderPathInput, '漫画路径')
+    return inspectComic(folderPath)
+  })
+
+  ipcMain.handle('library:getComic', async (_event, folderPathInput: unknown) => {
+    const folderPath = requireAbsolutePath(folderPathInput, '漫画路径')
+    return getComicDetail(stores.settings.get(), folderPath)
+  })
+
+  ipcMain.handle('settings:get', () => stores.settings.get())
+
+  ipcMain.handle('settings:update', (_event, input: unknown) => {
+    const previous = stores.settings.get()
+    const patch = sanitizeSettingsPatch(input)
+    const next = stores.settings.set(patch)
+    if (!sameLibrary(previous, next)) {
+      clearLibraryCache()
+    }
+    return next
+  })
+
+  ipcMain.handle('progress:get', () => stores.progress.get())
+
+  ipcMain.handle('progress:save', (_event, folderPathInput: unknown, input: unknown) => {
+    const settings = stores.settings.get()
+    const roots = getLibraryRoots(settings)
+    if (roots.length === 0) return
+    const folderPath = requireAbsolutePath(folderPathInput, '漫画路径')
+    if (!isPathInsideAny(roots, folderPath)) {
+      throw new Error('漫画路径不在当前书架或单本漫画中')
+    }
+    const progress = sanitizeProgress(input)
+    if (!progress) return
+    stores.progress.set({ [folderPath]: progress })
+  })
+
+  ipcMain.handle('shell:openFolder', async (_event, folderPathInput: unknown) => {
+    const folderPath = requireAbsolutePath(folderPathInput, '文件夹路径')
+    const error = await shell.openPath(folderPath)
+    if (error) throw new Error(error)
+  })
+
+  ipcMain.handle('shell:reveal', (_event, filePathInput: unknown) => {
+    const filePath = requireAbsolutePath(filePathInput, '文件路径')
+    shell.showItemInFolder(filePath)
+  })
+}

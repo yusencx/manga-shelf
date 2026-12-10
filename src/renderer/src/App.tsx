@@ -1,0 +1,408 @@
+import { useCallback, useEffect, useState } from 'react'
+import type {
+  ComicDetail,
+  ComicSummary,
+  LibraryShelf,
+  ProgressMap,
+  ReadingProgress,
+  ScanResult,
+  Settings
+} from '@shared/types'
+import { api } from './api'
+import { Bookshelf } from './components/Bookshelf'
+import { Icon } from './components/Icon'
+import { Reader } from './components/Reader'
+import { SettingsDialog } from './components/SettingsDialog'
+import { errorMessage } from './utils/format'
+
+type View = { kind: 'shelf' } | { kind: 'reader'; detail: ComicDetail }
+
+function sameLibrary(a: Settings, b: Settings): boolean {
+  if (a.shelves.length !== b.shelves.length) return false
+  for (let index = 0; index < a.shelves.length; index += 1) {
+    if (a.shelves[index].rootPath !== b.shelves[index].rootPath) return false
+  }
+  if (a.singleComics.length !== b.singleComics.length) return false
+  return a.singleComics.every((comicPath, index) => comicPath === b.singleComics[index])
+}
+
+function folderName(folderPath: string): string {
+  return folderPath.split(/[\\/]/).filter(Boolean).pop() ?? folderPath
+}
+
+export default function App() {
+  const [settings, setSettings] = useState<Settings | null>(null)
+  const [progress, setProgress] = useState<ProgressMap>({})
+  const [scan, setScan] = useState<ScanResult | null>(null)
+  const [scanning, setScanning] = useState(false)
+  const [ready, setReady] = useState(false)
+  const [view, setView] = useState<View>({ kind: 'shelf' })
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [openingPath, setOpeningPath] = useState<string | null>(null)
+  const [importingSingles, setImportingSingles] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+
+  const scanCurrentLibrary = useCallback(async (): Promise<void> => {
+    setScanning(true)
+    try {
+      const result = await api.scanLibrary()
+      setScan(result)
+    } catch (error) {
+      setScan(null)
+      setNotice(errorMessage(error))
+    } finally {
+      setScanning(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const [loadedSettings, loadedProgress] = await Promise.all([
+          api.getSettings(),
+          api.getProgress()
+        ])
+        if (cancelled) return
+        setSettings(loadedSettings)
+        setProgress(loadedProgress)
+        setReady(true)
+        if (
+          loadedSettings.shelves.length > 0 ||
+          loadedSettings.singleComics.length > 0
+        ) {
+          await scanCurrentLibrary()
+        }
+      } catch (error) {
+        if (cancelled) return
+        setNotice(errorMessage(error))
+        setReady(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [scanCurrentLibrary])
+
+  useEffect(() => {
+    if (!notice) return
+    const timer = window.setTimeout(() => setNotice(null), 6500)
+    return () => window.clearTimeout(timer)
+  }, [notice])
+
+  const addShelf = useCallback(async (): Promise<void> => {
+    try {
+      const root = await api.pickLibraryFolder()
+      if (!root) return
+      const current = settings?.shelves ?? []
+      if (current.some((shelf) => shelf.rootPath.toLowerCase() === root.toLowerCase())) {
+        return
+      }
+      const next = await api.updateSettings({
+        shelves: [
+          ...current,
+          { id: root, name: folderName(root), rootPath: root }
+        ]
+      })
+      setSettings(next)
+      setScan(null)
+      await scanCurrentLibrary()
+    } catch (error) {
+      setNotice(errorMessage(error))
+    }
+  }, [scanCurrentLibrary, settings?.shelves])
+
+  const importSingleComics = useCallback(
+    async (folders: string[]): Promise<void> => {
+      const current = settings?.singleComics ?? []
+      const existing = new Set(current.map((comicPath) => comicPath.toLowerCase()))
+      const seen = new Set<string>()
+      const candidates: string[] = []
+      for (const folder of folders) {
+        if (!folder) continue
+        const key = folder.toLowerCase()
+        if (existing.has(key) || seen.has(key)) continue
+        seen.add(key)
+        candidates.push(folder)
+      }
+
+      if (candidates.length === 0) {
+        setNotice('这些文件夹已经在单本漫画中')
+        return
+      }
+
+      setImportingSingles(true)
+      try {
+        const result = await api.inspectComics(candidates)
+        const fresh = result.comics.filter(
+          (comic) => !existing.has(comic.folderPath.toLowerCase())
+        )
+
+        if (fresh.length > 0) {
+          const addedPaths = fresh.map((comic) => comic.folderPath)
+          const next = await api.updateSettings({
+            singleComics: [...current, ...addedPaths]
+          })
+          setSettings(next)
+          setScan((currentScan) => {
+            if (!currentScan) return currentScan
+            const singles = new Map(
+              currentScan.singles.map((comic) => [comic.folderPath, comic])
+            )
+            for (const comic of fresh) singles.set(comic.folderPath, comic)
+            const unavailable = new Set(currentScan.unavailableSingles)
+            for (const comic of fresh) unavailable.delete(comic.folderPath)
+            return {
+              ...currentScan,
+              singles: Array.from(singles.values()).sort((a, b) =>
+                a.title.localeCompare(b.title, 'zh-Hans-CN', { numeric: true })
+              ),
+              unavailableSingles: Array.from(unavailable)
+            }
+          })
+          if (!scan) await scanCurrentLibrary()
+        }
+
+        const skipped = result.invalid.length
+        if (fresh.length === 0) {
+          if (result.comics.length > 0) {
+            setNotice('这些文件夹里的漫画都已经在单本漫画中')
+          } else {
+            setNotice(
+              skipped > 0
+                ? `没有可导入的漫画：${result.invalid[0]?.reason ?? '文件夹里没有支持的图片'}`
+                : '没有可导入的漫画'
+            )
+          }
+        } else if (skipped > 0) {
+          setNotice(`已添加 ${fresh.length} 本，跳过 ${skipped} 个没有图片的文件夹`)
+        } else {
+          setNotice(`已添加 ${fresh.length} 本漫画`)
+        }
+      } catch (error) {
+        setNotice(errorMessage(error))
+      } finally {
+        setImportingSingles(false)
+      }
+    },
+    [scan, scanCurrentLibrary, settings?.singleComics]
+  )
+
+  const addSingleComic = useCallback(async (): Promise<void> => {
+    try {
+      const folders = await api.pickLibraryFolders()
+      if (folders.length === 0) return
+      await importSingleComics(folders)
+    } catch (error) {
+      setNotice(errorMessage(error))
+    }
+  }, [importSingleComics])
+
+  const removeSingleComic = useCallback(
+    async (comic: ComicSummary): Promise<void> => {
+      try {
+        const current = settings?.singleComics ?? []
+        const nextSingles = current.filter(
+          (comicPath) => comicPath !== comic.folderPath
+        )
+        if (nextSingles.length === current.length) return
+
+        const next = await api.updateSettings({ singleComics: nextSingles })
+        setSettings(next)
+        setScan((currentScan) =>
+          currentScan
+            ? {
+                ...currentScan,
+                singles: currentScan.singles.filter(
+                  (item) => item.folderPath !== comic.folderPath
+                )
+              }
+            : currentScan
+        )
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    [settings?.singleComics]
+  )
+
+  const renameShelf = useCallback(
+    async (shelf: LibraryShelf, name: string): Promise<void> => {
+      const trimmed = name.trim()
+      if (!trimmed || !settings) return
+      const current = settings.shelves.find((item) => item.id === shelf.id)
+      if (!current || current.name === trimmed) return
+
+      try {
+        const next = await api.updateSettings({
+          shelves: settings.shelves.map((item) =>
+            item.id === shelf.id ? { ...item, name: trimmed } : item
+          )
+        })
+        setSettings(next)
+        setScan((currentScan) =>
+          currentScan
+            ? {
+                ...currentScan,
+                shelves: currentScan.shelves.map((entry) =>
+                  entry.shelf.id === shelf.id
+                    ? { ...entry, shelf: { ...entry.shelf, name: trimmed } }
+                    : entry
+                )
+              }
+            : currentScan
+        )
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    [settings]
+  )
+
+  const removeShelf = useCallback(
+    async (shelf: LibraryShelf): Promise<void> => {
+      if (!settings) return
+      try {
+        const next = await api.updateSettings({
+          shelves: settings.shelves.filter((item) => item.id !== shelf.id)
+        })
+        setSettings(next)
+        setScan((currentScan) => {
+          if (!currentScan) return currentScan
+          const shelves = currentScan.shelves.filter(
+            (entry) => entry.shelf.id !== shelf.id
+          )
+          if (shelves.length === 0 && next.singleComics.length === 0) {
+            return null
+          }
+          return { ...currentScan, shelves }
+        })
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    [settings]
+  )
+
+  const rescan = useCallback(async (): Promise<void> => {
+    if ((settings?.shelves.length ?? 0) === 0 && (settings?.singleComics.length ?? 0) === 0) {
+      return
+    }
+    await scanCurrentLibrary()
+  }, [scanCurrentLibrary, settings?.shelves.length, settings?.singleComics.length])
+
+  const openComic = useCallback(
+    async (comic: ComicSummary): Promise<void> => {
+      if (openingPath) return
+      setOpeningPath(comic.folderPath)
+      try {
+        const detail = await api.getComic(comic.folderPath)
+        setView({ kind: 'reader', detail })
+      } catch (error) {
+        setNotice(errorMessage(error))
+      } finally {
+        setOpeningPath(null)
+      }
+    },
+    [openingPath]
+  )
+
+  const closeReader = useCallback(
+    (finalProgress: ReadingProgress): void => {
+      if (view.kind === 'reader') {
+        const folderPath = view.detail.summary.folderPath
+        setProgress((current) => ({ ...current, [folderPath]: finalProgress }))
+      }
+      setView({ kind: 'shelf' })
+    },
+    [view]
+  )
+
+  const applySettings = useCallback(
+    async (patch: Partial<Settings>): Promise<void> => {
+      const previous = settings
+      const next = await api.updateSettings(patch)
+      setSettings(next)
+
+      const libraryChanged = !previous || !sameLibrary(previous, next)
+      if (libraryChanged) {
+        setScan(null)
+        if (next.shelves.length > 0 || next.singleComics.length > 0) {
+          await scanCurrentLibrary()
+        }
+      }
+    },
+    [scanCurrentLibrary, settings]
+  )
+
+  if (!ready) {
+    return (
+      <div className="boot-screen">
+        <div className="boot-title">漫画书架</div>
+        <div className="boot-spinner" />
+      </div>
+    )
+  }
+
+  const totalComics = scan
+    ? scan.shelves.reduce((total, shelf) => total + shelf.comics.length, 0) +
+      scan.singles.length
+    : 0
+
+  return (
+    <div className="app-root">
+      <Bookshelf
+        settings={settings}
+        scan={scan}
+        scanning={scanning}
+        progress={progress}
+        openingPath={openingPath}
+        onOpenComic={(comic) => void openComic(comic)}
+        onAddShelf={() => void addShelf()}
+        onAddSingleComic={() => void addSingleComic()}
+        onImportSingleComics={(folders) => void importSingleComics(folders)}
+        importingSingles={importingSingles}
+        onRemoveSingleComic={(comic) => void removeSingleComic(comic)}
+        onRenameShelf={(shelf, name) => void renameShelf(shelf, name)}
+        onRemoveShelf={(shelf) => void removeShelf(shelf)}
+        onRescan={() => void rescan()}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
+
+      {view.kind === 'reader' && settings && (
+        <Reader
+          key={view.detail.summary.folderPath}
+          detail={view.detail}
+          settings={settings}
+          initialProgress={progress[view.detail.summary.folderPath]}
+          onClose={closeReader}
+        />
+      )}
+
+      {settingsOpen && settings && (
+        <SettingsDialog
+          settings={settings}
+          comicCount={totalComics}
+          onClose={() => setSettingsOpen(false)}
+          onApply={applySettings}
+          onRescan={rescan}
+        />
+      )}
+
+      {notice && (
+        <div className="toast" role="alert">
+          <Icon name="warning" size={18} />
+          <span>{notice}</span>
+          <button
+            className="toast-close"
+            onClick={() => setNotice(null)}
+            aria-label="关闭提示"
+            type="button"
+          >
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}

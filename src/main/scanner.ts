@@ -1,0 +1,437 @@
+import { readdir, stat } from 'node:fs/promises'
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import {
+  IMAGE_EXTENSIONS,
+  type ComicDetail,
+  type ComicPage,
+  type ComicSummary,
+  type InspectComicsResult,
+  type LibraryShelf,
+  type ScanResult,
+  type Settings,
+  type ShelfScan
+} from '@shared/types'
+
+const IMAGE_EXTENSION_SET = new Set<string>(IMAGE_EXTENSIONS)
+const IGNORED_FOLDER_NAMES = new Set([
+  '@eaDir',
+  '#recycle',
+  '$RECYCLE.BIN',
+  'System Volume Information'
+])
+
+const collator = new Intl.Collator('zh-Hans-CN', {
+  numeric: true,
+  sensitivity: 'base'
+})
+
+const detailCache = new Map<string, ComicDetail>()
+
+interface ScanCounters {
+  skippedFolders: number
+  failedFolders: number
+}
+
+export function isImageFile(filePath: string): boolean {
+  return IMAGE_EXTENSION_SET.has(extname(filePath).toLowerCase())
+}
+
+export function isPathInside(parent: string, child: string): boolean {
+  const normalizedParent =
+    process.platform === 'win32' ? resolve(parent).toLowerCase() : resolve(parent)
+  const normalizedChild =
+    process.platform === 'win32' ? resolve(child).toLowerCase() : resolve(child)
+  const rel = relative(normalizedParent, normalizedChild)
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+}
+
+export function isPathInsideAny(roots: string[], child: string): boolean {
+  return roots.some((root) => isPathInside(root, child))
+}
+
+export function getLibraryRoots(
+  settings: Pick<Settings, 'shelves' | 'singleComics'>
+): string[] {
+  return [
+    ...settings.shelves.map((shelf) => shelf.rootPath),
+    ...settings.singleComics
+  ]
+}
+
+async function mapLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length)
+  let cursor = 0
+  const workers = Array.from(
+    { length: Math.max(1, Math.min(limit, items.length)) },
+    async () => {
+      while (true) {
+        const index = cursor
+        cursor += 1
+        if (index >= items.length) return
+        results[index] = await task(items[index], index)
+      }
+    }
+  )
+  await Promise.all(workers)
+  return results
+}
+
+async function readComicDetail(folderPath: string): Promise<ComicDetail | null> {
+  const entries = await readdir(folderPath, { withFileTypes: true })
+  const imageNames = entries
+    .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && isImageFile(entry.name))
+    .map((entry) => entry.name)
+    .sort((a, b) => collator.compare(a, b))
+
+  if (imageNames.length === 0) return null
+
+  const pages = await mapLimit(imageNames, 16, async (name) => {
+    const fullPath = join(folderPath, name)
+    const info = await stat(fullPath)
+    return {
+      path: fullPath,
+      name,
+      size: info.size,
+      modifiedAt: info.mtimeMs
+    } satisfies ComicPage
+  })
+
+  const summary: ComicSummary = {
+    id: folderPath,
+    folderPath,
+    title: basename(folderPath),
+    coverPath: pages[0].path,
+    pageCount: pages.length,
+    updatedAt: pages.reduce((latest, page) => Math.max(latest, page.modifiedAt), 0),
+    totalBytes: pages.reduce((total, page) => total + page.size, 0)
+  }
+
+  return { summary, pages }
+}
+
+const MAX_SCAN_DEPTH = 16
+
+interface DirectoryTask {
+  path: string
+  depth: number
+}
+
+async function collectShelfComics(
+  rootPath: string,
+  counters: ScanCounters
+): Promise<ComicSummary[]> {
+  const comics = new Map<string, ComicSummary>()
+  let frontier: DirectoryTask[] = [{ path: rootPath, depth: 0 }]
+
+  while (frontier.length > 0) {
+    const batch = frontier
+    frontier = []
+
+    const results = await mapLimit(batch, 8, async (task) => {
+      const entries = await readdir(task.path, { withFileTypes: true }).catch((error) => {
+        counters.failedFolders += 1
+        console.warn(`[scanner] 跳过无法读取的文件夹: ${task.path}`, error)
+        return null
+      })
+      if (!entries) return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+
+      const imageFiles = entries.filter(
+        (entry) =>
+          entry.isFile() &&
+          !entry.name.startsWith('.') &&
+          isImageFile(entry.name)
+      )
+      const subdirs = entries.filter(
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.name.startsWith('.') &&
+          !IGNORED_FOLDER_NAMES.has(entry.name)
+      )
+
+      // 书架根目录只作为容器；它下面任意层级中，直接包含图片的文件夹视为一本漫画。
+      // 一旦某个文件夹包含图片，就把它当成漫画，不再继续向下扫描，避免把漫画内部子目录拆成多本。
+      if (imageFiles.length > 0 && task.depth > 0) {
+        try {
+          const detail = await readComicDetail(task.path)
+          if (!detail) {
+            counters.skippedFolders += 1
+            return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+          }
+          detailCache.set(detail.summary.folderPath, detail)
+          return { summaries: [detail.summary], dirs: [] as DirectoryTask[] }
+        } catch (error) {
+          counters.failedFolders += 1
+          console.warn(`[scanner] 跳过无法读取的漫画: ${task.path}`, error)
+          return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+        }
+      }
+
+      if (subdirs.length === 0) {
+        counters.skippedFolders += 1
+        return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+      }
+
+      if (task.depth >= MAX_SCAN_DEPTH) {
+        counters.skippedFolders += 1
+        return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+      }
+
+      return {
+        summaries: [] as ComicSummary[],
+        dirs: subdirs.map((entry) => ({
+          path: join(task.path, entry.name),
+          depth: task.depth + 1
+        }))
+      }
+    })
+
+    for (const result of results) {
+      for (const summary of result.summaries) {
+        comics.set(summary.folderPath, summary)
+      }
+      frontier.push(...result.dirs)
+    }
+  }
+
+  return Array.from(comics.values())
+}
+
+async function scanShelf(shelf: LibraryShelf, counters: ScanCounters): Promise<ShelfScan> {
+  const info = await stat(shelf.rootPath).catch(() => null)
+  if (!info?.isDirectory()) {
+    return { shelf, comics: [], unavailable: true }
+  }
+
+  const entries = await readdir(shelf.rootPath, { withFileTypes: true }).catch(() => null)
+  if (!entries) {
+    return { shelf, comics: [], unavailable: true }
+  }
+
+  const comics = await collectShelfComics(shelf.rootPath, counters)
+  comics.sort((a, b) => collator.compare(a.title, b.title))
+
+  return { shelf, comics, unavailable: false }
+}
+
+export async function scanLibrary(settings: Settings): Promise<ScanResult> {
+  detailCache.clear()
+  const counters: ScanCounters = { skippedFolders: 0, failedFolders: 0 }
+  const unavailableSingles: string[] = []
+
+  const [shelves, singleSummaries] = await Promise.all([
+    mapLimit(settings.shelves, 4, (shelf) => scanShelf(shelf, counters)),
+    mapLimit(settings.singleComics, 8, async (comicPath) => {
+      try {
+        const detail = await readComicDetail(comicPath)
+        if (!detail) {
+          unavailableSingles.push(comicPath)
+          return null
+        }
+        detailCache.set(detail.summary.folderPath, detail)
+        return detail.summary
+      } catch (error) {
+        unavailableSingles.push(comicPath)
+        console.warn(`[scanner] 无法读取单本漫画: ${comicPath}`, error)
+        return null
+      }
+    })
+  ])
+
+  const singles = singleSummaries
+    .filter((summary): summary is ComicSummary => summary !== null)
+    .sort((a, b) => collator.compare(a.title, b.title))
+
+  return {
+    shelves,
+    singles,
+    unavailableSingles,
+    scannedAt: Date.now(),
+    skippedFolders: counters.skippedFolders,
+    failedFolders: counters.failedFolders
+  }
+}
+
+export async function getComicDetail(
+  settings: Settings,
+  folderPathInput: string
+): Promise<ComicDetail> {
+  const folderPath = resolve(folderPathInput)
+
+  if (!isPathInsideAny(getLibraryRoots(settings), folderPath)) {
+    throw new Error('漫画路径不在当前书架或单本漫画中')
+  }
+
+  const cached = detailCache.get(folderPath)
+  if (cached) return cached
+
+  const info = await stat(folderPath).catch(() => null)
+  if (!info?.isDirectory()) {
+    throw new Error('漫画文件夹不存在或无法访问')
+  }
+
+  const detail = await readComicDetail(folderPath)
+  if (!detail) {
+    throw new Error('这个文件夹里没有支持的图片')
+  }
+  detailCache.set(folderPath, detail)
+  return detail
+}
+
+export async function inspectComic(folderPathInput: string): Promise<ComicSummary> {
+  const folderPath = resolve(folderPathInput)
+  const info = await stat(folderPath).catch(() => null)
+  if (!info?.isDirectory()) {
+    throw new Error('文件夹不存在或无法访问')
+  }
+
+  const detail = await readComicDetail(folderPath)
+  if (!detail) {
+    throw new Error('这个文件夹里没有支持的图片')
+  }
+  detailCache.set(detail.summary.folderPath, detail)
+  return detail.summary
+}
+
+async function collectComicDetails(
+  rootPath: string,
+  counters: ScanCounters
+): Promise<ComicDetail[]> {
+  const details = new Map<string, ComicDetail>()
+  let frontier: DirectoryTask[] = [{ path: rootPath, depth: 0 }]
+
+  while (frontier.length > 0) {
+    const batch = frontier
+    frontier = []
+
+    const results = await mapLimit(batch, 8, async (task) => {
+      const entries = await readdir(task.path, { withFileTypes: true }).catch((error) => {
+        counters.failedFolders += 1
+        console.warn(`[scanner] 跳过无法读取的文件夹: ${task.path}`, error)
+        return null
+      })
+      if (!entries) return { details: [] as ComicDetail[], dirs: [] as DirectoryTask[] }
+
+      const imageFiles = entries.filter(
+        (entry) =>
+          entry.isFile() &&
+          !entry.name.startsWith('.') &&
+          isImageFile(entry.name)
+      )
+      const subdirs = entries.filter(
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.name.startsWith('.') &&
+          !IGNORED_FOLDER_NAMES.has(entry.name)
+      )
+
+      let detail: ComicDetail | null = null
+      if (imageFiles.length > 0) {
+        try {
+          detail = await readComicDetail(task.path)
+          if (detail) {
+            detailCache.set(detail.summary.folderPath, detail)
+          } else {
+            counters.skippedFolders += 1
+          }
+        } catch (error) {
+          counters.failedFolders += 1
+          console.warn(`[scanner] 跳过无法读取的漫画: ${task.path}`, error)
+        }
+      } else if (subdirs.length === 0) {
+        counters.skippedFolders += 1
+      }
+
+      if (subdirs.length > 0 && task.depth >= MAX_SCAN_DEPTH) {
+        counters.skippedFolders += 1
+        return { details: detail ? [detail] : [], dirs: [] as DirectoryTask[] }
+      }
+
+      return {
+        details: detail ? [detail] : [],
+        dirs: subdirs.map((entry) => ({
+          path: join(task.path, entry.name),
+          depth: task.depth + 1
+        }))
+      }
+    })
+
+    for (const result of results) {
+      for (const detail of result.details) {
+        details.set(detail.summary.folderPath, detail)
+      }
+      frontier.push(...result.dirs)
+    }
+  }
+
+  return Array.from(details.values())
+}
+
+export async function inspectComics(
+  folderPathsInput: string[],
+  options: { recursive?: boolean } = {}
+): Promise<InspectComicsResult> {
+  const unique = new Map<string, string>()
+  for (const input of folderPathsInput) {
+    if (typeof input !== 'string' || !input.trim()) continue
+    const resolved = resolve(input)
+    const key = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+    if (!unique.has(key)) unique.set(key, resolved)
+  }
+
+  const folderPaths = Array.from(unique.values()).slice(0, 500)
+  const comics: ComicSummary[] = []
+  const invalid: InspectComicsResult['invalid'] = []
+
+  await mapLimit(folderPaths, 8, async (folderPath) => {
+    try {
+      const info = await stat(folderPath)
+      if (!info.isDirectory()) {
+        invalid.push({ folderPath, reason: '不是文件夹' })
+        return
+      }
+
+      if (options.recursive) {
+        const details = await collectComicDetails(folderPath, {
+          skippedFolders: 0,
+          failedFolders: 0
+        })
+        if (details.length === 0) {
+          invalid.push({ folderPath, reason: '没有支持的图片（包括子文件夹）' })
+          return
+        }
+        for (const detail of details) comics.push(detail.summary)
+        return
+      }
+
+      const detail = await readComicDetail(folderPath)
+      if (!detail) {
+        invalid.push({ folderPath, reason: '没有支持的图片' })
+        return
+      }
+      detailCache.set(detail.summary.folderPath, detail)
+      comics.push(detail.summary)
+    } catch (error) {
+      invalid.push({
+        folderPath,
+        reason: error instanceof Error ? error.message : '无法读取文件夹'
+      })
+    }
+  })
+
+  const uniqueComics = new Map<string, ComicSummary>()
+  for (const comic of comics) uniqueComics.set(comic.folderPath, comic)
+  const resultComics = Array.from(uniqueComics.values())
+    .sort((a, b) => collator.compare(a.title, b.title))
+    .slice(0, 500)
+
+  invalid.sort((a, b) => collator.compare(a.folderPath, b.folderPath))
+  return { comics: resultComics, invalid }
+}
+
+export function clearLibraryCache(): void {
+  detailCache.clear()
+}
