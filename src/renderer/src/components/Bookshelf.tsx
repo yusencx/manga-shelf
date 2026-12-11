@@ -813,20 +813,19 @@ function PaginationBar({
     setEditing(false)
   }
 
-  const previousCount = Math.min(2, Math.max(0, page - 1))
-  const followingCount = Math.max(0, 7 - previousCount)
-  const previousPages = Array.from(
-    { length: previousCount },
-    (_, index) => page - previousCount + index
+  const pageButtonCount = Math.min(7, totalPages)
+  const maxStart = Math.max(1, totalPages - pageButtonCount + 1)
+  const start = Math.min(
+    Math.max(1, page - Math.floor(pageButtonCount / 2)),
+    maxStart
   )
-  const followingPages: number[] = []
-  for (
-    let next = page + 1;
-    next <= totalPages && followingPages.length < followingCount;
-    next += 1
-  ) {
-    followingPages.push(next)
-  }
+  const pageButtons = Array.from(
+    { length: pageButtonCount },
+    (_, index) => start + index
+  )
+  const end = start + pageButtonCount - 1
+  const showFirst = start > 1
+  const showLast = end < totalPages
 
   return (
     <div className="pagination">
@@ -838,16 +837,37 @@ function PaginationBar({
       >
         上一页
       </button>
-      {previousPages.map((value) => (
+      {showFirst && (
+        <button
+          className="pagination-page"
+          onClick={() => onChange(1)}
+          type="button"
+        >
+          1
+        </button>
+      )}
+      {start > 2 && <span className="pagination-ellipsis">…</span>}
+      {pageButtons.map((value) => (
         <button
           key={value}
-          className="pagination-page"
+          className={`pagination-page${value === page ? ' is-active' : ''}`}
           onClick={() => onChange(value)}
+          aria-current={value === page ? 'page' : undefined}
           type="button"
         >
           {value}
         </button>
       ))}
+      {end < totalPages - 1 && <span className="pagination-ellipsis">…</span>}
+      {showLast && (
+        <button
+          className="pagination-page"
+          onClick={() => onChange(totalPages)}
+          type="button"
+        >
+          {totalPages}
+        </button>
+      )}
       {editing ? (
         <span className="pagination-edit">
           <span>第</span>
@@ -884,16 +904,6 @@ function PaginationBar({
           第 {page} / {totalPages} 页
         </button>
       )}
-      {followingPages.map((value) => (
-        <button
-          key={value}
-          className="pagination-page"
-          onClick={() => onChange(value)}
-          type="button"
-        >
-          {value}
-        </button>
-      ))}
       <button
         className="ghost-button"
         onClick={() => onChange(page + 1)}

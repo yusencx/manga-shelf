@@ -2138,6 +2138,21 @@ input.zoom-slider[type="range"]::-webkit-slider-thumb {
   color: var(--text);
 }
 
+.pagination-page.is-active {
+  border-color: var(--text);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.pagination-ellipsis {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
 @media (max-width: 900px) {
   .library-chip {
     display: none;
