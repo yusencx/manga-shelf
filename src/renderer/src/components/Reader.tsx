@@ -34,6 +34,10 @@ const ZOOM_PERCENT_MIN = ZOOM_MIN * 100
 const ZOOM_PERCENT_MAX = ZOOM_MAX * 100
 const ZOOM_PERCENT_BASE = 100
 
+// 顶部横幅高 52px、底部 48px；各留 4px 容错。
+const CHROME_HOVER_TOP = 56
+const CHROME_HOVER_BOTTOM = 52
+
 function clampZoom(value: number): number {
   if (!Number.isFinite(value)) return 1
   return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(value * 100) / 100))
@@ -107,6 +111,7 @@ export function Reader({
   const zoomByModeRef = useRef({ paged: initialPagedZoom, scroll: initialScrollZoom })
   const scrollRef = useRef<ScrollReaderHandle>(null)
   const hideTimerRef = useRef<number | undefined>(undefined)
+  const pointerInChromeRef = useRef(false)
   const wheelZoomAtRef = useRef(0)
   const zoomSaveTimerRef = useRef<number | undefined>(undefined)
   const scrollRatioRef = useRef(initialProgress?.ratio ?? 0)
@@ -135,6 +140,10 @@ export function Reader({
 
   useEffect(() => {
     if (!uiVisible) {
+      clearHideTimer()
+      return
+    }
+    if (pointerInChromeRef.current) {
       clearHideTimer()
       return
     }
@@ -567,16 +576,30 @@ export function Reader({
   })
 
   const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>): void => {
-    if ((event.target as HTMLElement).closest('.reader-chrome')) return
+    const rect = event.currentTarget.getBoundingClientRect()
+    const y = event.clientY - rect.top
+    const overTop = y <= CHROME_HOVER_TOP
+    const overBottom = y >= rect.height - CHROME_HOVER_BOTTOM
+    const inChrome = overTop || overBottom
+    const wasInChrome = pointerInChromeRef.current
+    pointerInChromeRef.current = inChrome
+
+    if (!inChrome) {
+      if (wasInChrome && uiVisible) scheduleHide()
+      return
+    }
+
+    clearHideTimer()
     if (!uiVisible) setUiVisible(true)
-    scheduleHide()
   }
 
   const pauseHide = (): void => {
+    pointerInChromeRef.current = true
     clearHideTimer()
   }
 
   const resumeHide = (): void => {
+    pointerInChromeRef.current = false
     if (uiVisible) scheduleHide()
   }
 
