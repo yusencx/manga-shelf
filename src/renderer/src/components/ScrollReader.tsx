@@ -364,6 +364,8 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
           return
         }
 
+        const sameDirection = keyboardDirectionRef.current === direction
+        const animating = keyboardAnimRef.current !== null
         keyboardDirectionRef.current = direction
         keyboardHoldingRef.current = true
         keyboardSpeedRef.current = speedPx
@@ -371,8 +373,15 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
           0,
           container.scrollHeight - container.clientHeight
         )
+        const previousTarget = keyboardTargetRef.current
+        const base =
+          sameDirection && animating
+            ? direction === 1
+              ? Math.max(container.scrollTop, previousTarget)
+              : Math.min(container.scrollTop, previousTarget)
+            : container.scrollTop
         keyboardTargetRef.current = clamp(
-          container.scrollTop + direction * stepPx,
+          base + direction * stepPx,
           0,
           maxScroll
         )
@@ -434,6 +443,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       ref,
       () => ({
         scrollByViewport: (direction: 1 | -1, ratio = 0.9) => {
+          cancelKeyboardScroll()
           const container = containerRef.current
           if (!container) return
           container.scrollBy({
@@ -442,6 +452,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
           })
         },
         scrollToEdge: (edge: 'top' | 'bottom') => {
+          cancelKeyboardScroll()
           const container = containerRef.current
           if (!container) return
           container.scrollTo({
@@ -453,7 +464,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
         stopKeyboardScroll,
         prepareZoom: captureZoomAnchor
       }),
-      [captureZoomAnchor, startKeyboardScroll, stopKeyboardScroll]
+      [cancelKeyboardScroll, captureZoomAnchor, startKeyboardScroll, stopKeyboardScroll]
     )
 
     // 每页用自己的宽高比占位；图片加载完成后撤掉 minHeight，避免矮页留下大片黑边。
