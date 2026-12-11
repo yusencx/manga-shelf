@@ -376,6 +376,12 @@ export default function App() {
       setNextLoading(true)
       try {
         const detail = await api.getComic(next.folderPath)
+        setProgress((current) => {
+          if (!(next.folderPath in current)) return current
+          const updated = { ...current }
+          delete updated[next.folderPath]
+          return updated
+        })
         setView({ kind: 'reader', detail })
         window.scrollTo({ top: 0 })
       } catch (error) {
