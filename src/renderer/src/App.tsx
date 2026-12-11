@@ -39,6 +39,8 @@ export default function App() {
   const [view, setView] = useState<View>({ kind: 'shelf' })
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [openingPath, setOpeningPath] = useState<string | null>(null)
+  const [readerQueue, setReaderQueue] = useState<ComicSummary[]>([])
+  const [nextLoading, setNextLoading] = useState(false)
   const [importingSingles, setImportingSingles] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -308,11 +310,15 @@ export default function App() {
   }, [scanCurrentLibrary, settings?.shelves.length, settings?.singleComics.length])
 
   const openComic = useCallback(
-    async (comic: ComicSummary): Promise<void> => {
+    async (comic: ComicSummary, queue: ComicSummary[] = [comic]): Promise<void> => {
       if (openingPath) return
       setOpeningPath(comic.folderPath)
       try {
         const detail = await api.getComic(comic.folderPath)
+        const nextQueue = queue.some((item) => item.folderPath === comic.folderPath)
+          ? queue
+          : [comic]
+        setReaderQueue(nextQueue)
         setView({ kind: 'reader', detail })
       } catch (error) {
         setNotice(errorMessage(error))
@@ -329,10 +335,49 @@ export default function App() {
         const folderPath = view.detail.summary.folderPath
         setProgress((current) => ({ ...current, [folderPath]: finalProgress }))
       }
+      setReaderQueue([])
+      setNextLoading(false)
       setView({ kind: 'shelf' })
     },
     [view]
   )
+
+  const openNextComic = useCallback(
+    async (finalProgress: ReadingProgress): Promise<void> => {
+      if (view.kind !== 'reader' || nextLoading) return
+      const currentPath = view.detail.summary.folderPath
+      setProgress((current) => ({ ...current, [currentPath]: finalProgress }))
+      try {
+        await api.saveProgress(currentPath, finalProgress)
+      } catch {
+        // 进度保存失败不阻塞切书
+      }
+
+      const index = readerQueue.findIndex((item) => item.folderPath === currentPath)
+      const next = index >= 0 ? readerQueue[index + 1] : undefined
+      if (!next) return
+
+      setNextLoading(true)
+      try {
+        const detail = await api.getComic(next.folderPath)
+        setView({ kind: 'reader', detail })
+        window.scrollTo({ top: 0 })
+      } catch (error) {
+        setNotice(errorMessage(error))
+      } finally {
+        setNextLoading(false)
+      }
+    },
+    [nextLoading, readerQueue, view]
+  )
+
+  const readerIndex =
+    view.kind === 'reader'
+      ? readerQueue.findIndex(
+          (item) => item.folderPath === view.detail.summary.folderPath
+        )
+      : -1
+  const hasNext = readerIndex >= 0 && readerIndex < readerQueue.length - 1
 
   const applySettings = useCallback(
     async (patch: Partial<Settings>): Promise<void> => {
@@ -401,7 +446,7 @@ export default function App() {
         scanning={scanning}
         progress={progress}
         openingPath={openingPath}
-        onOpenComic={(comic) => void openComic(comic)}
+        onOpenComic={(comic, queue) => void openComic(comic, queue)}
         onAddShelf={() => void addShelf()}
         onAddSingleComic={() => void addSingleComic()}
         onImportSingleComics={(folders) => void importSingleComics(folders)}
@@ -419,7 +464,10 @@ export default function App() {
           detail={view.detail}
           settings={settings}
           initialProgress={progress[view.detail.summary.folderPath]}
+          hasNext={hasNext}
+          nextLoading={nextLoading}
           onZoomChange={handleZoomChange}
+          onNext={(progressValue) => void openNextComic(progressValue)}
           onClose={closeReader}
         />
       )}

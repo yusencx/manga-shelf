@@ -18,7 +18,10 @@ interface ReaderProps {
   detail: ComicDetail
   settings: Settings
   initialProgress?: ReadingProgress
+  hasNext: boolean
+  nextLoading: boolean
   onZoomChange: (zoom: { paged: number; scroll: number }) => void
+  onNext: (progress: ReadingProgress) => void
   onClose: (progress: ReadingProgress) => void
 }
 
@@ -71,7 +74,10 @@ export function Reader({
   detail,
   settings,
   initialProgress,
+  hasNext,
+  nextLoading,
   onZoomChange,
+  onNext,
   onClose
 }: ReaderProps): React.JSX.Element {
   const total = detail.pages.length
@@ -374,6 +380,15 @@ export function Reader({
     onClose(progress)
   }, [buildProgress, detail.summary.folderPath, flushZoom, onClose])
 
+  const goNextComic = useCallback((): void => {
+    if (!hasNext || nextLoading) return
+    flushZoom()
+    const progress: ReadingProgress = { ...buildProgress(), updatedAt: Date.now() }
+    progressRef.current = progress
+    void api.saveProgress(detail.summary.folderPath, progress).catch(() => undefined)
+    onNext(progress)
+  }, [buildProgress, detail.summary.folderPath, flushZoom, hasNext, nextLoading, onNext])
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
@@ -632,6 +647,17 @@ export function Reader({
             <Icon name={fullscreen ? 'shrink' : 'expand'} size={16} />
           </button>
         </div>
+
+        <button
+          className="reader-icon-button reader-next-button"
+          onClick={goNextComic}
+          disabled={!hasNext || nextLoading}
+          title={hasNext ? '下一本漫画' : '已经是最后一本'}
+          aria-label="下一本漫画"
+          type="button"
+        >
+          <Icon name="chevronRight" size={18} />
+        </button>
       </header>
 
       <footer

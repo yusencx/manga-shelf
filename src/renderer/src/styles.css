@@ -1515,6 +1515,10 @@ input[type="range"] {
   gap: 2px;
 }
 
+.reader-next-button {
+  margin-left: 4px;
+}
+
 .reader-segmented {
   display: flex;
   gap: 1px;

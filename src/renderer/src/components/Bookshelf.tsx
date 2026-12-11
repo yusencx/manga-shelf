@@ -21,7 +21,7 @@ interface BookshelfProps {
   progress: ProgressMap
   openingPath: string | null
   importingSingles: boolean
-  onOpenComic: (comic: ComicSummary) => void
+  onOpenComic: (comic: ComicSummary, queue: ComicSummary[]) => void
   onAddShelf: () => void
   onAddSingleComic: () => void
   onImportSingleComics: (folders: string[]) => void
@@ -274,6 +274,17 @@ export function Bookshelf({
     })
   }
 
+  const openFromList = (comic: ComicSummary): void => {
+    onOpenComic(comic, filteredComics)
+  }
+
+  const queueForContinue = (comic: ComicSummary): ComicSummary[] => {
+    if (filteredComics.some((item) => item.folderPath === comic.folderPath)) {
+      return filteredComics
+    }
+    return currentComics
+  }
+
   const select = (next: Selection): void => {
     setSelection(next)
     setQuery('')
@@ -326,7 +337,7 @@ export function Bookshelf({
                 comic={comic}
                 progress={progress[comic.folderPath]}
                 opening={openingPath === comic.folderPath}
-                onOpen={onOpenComic}
+                onOpen={openFromList}
                 onRemove={() => onRemoveSingleComic(comic)}
               />
             ))}
@@ -409,7 +420,7 @@ export function Bookshelf({
               comic={comic}
               progress={progress[comic.folderPath]}
               opening={openingPath === comic.folderPath}
-              onOpen={onOpenComic}
+              onOpen={openFromList}
             />
           ))}
         </div>
@@ -580,7 +591,9 @@ export function Bookshelf({
                   <ContinueRow
                     comic={continueItem.comic}
                     progress={continueItem.progress}
-                    onOpen={onOpenComic}
+                    onOpen={(comic) =>
+                      onOpenComic(comic, queueForContinue(comic))
+                    }
                   />
                 )}
 
