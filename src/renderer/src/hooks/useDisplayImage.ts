@@ -14,10 +14,11 @@ export function useDisplayImage(
   source: ImageSource | null | undefined,
   maxWidth: number,
   enabled = true,
-  reloadKey = 0
+  reloadKey = 0,
+  defer = false
 ): string | null {
   const [src, setSrc] = useState<string | null>(() =>
-    source && enabled ? peekDisplayImageUrl(source, maxWidth) : null
+    source && enabled && !defer ? peekDisplayImageUrl(source, maxWidth) : null
   )
 
   useEffect(() => {
@@ -28,6 +29,8 @@ export function useDisplayImage(
       setSrc(cached)
       return
     }
+
+    if (defer) return
 
     let alive = true
     setSrc(null)
@@ -43,7 +46,7 @@ export function useDisplayImage(
     return () => {
       alive = false
     }
-  }, [source?.path, source?.version, maxWidth, enabled, reloadKey])
+  }, [source?.path, source?.version, maxWidth, enabled, defer, reloadKey])
 
   return src
 }

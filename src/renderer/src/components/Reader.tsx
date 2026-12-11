@@ -609,6 +609,7 @@ export function Reader({
           pages={detail.pages}
           initialPage={scrollStart.page}
           initialPageRatio={scrollStart.pageRatio}
+          currentPage={page}
           jumpPage={jumpPage}
           jumpToken={jumpToken}
           zoom={zoom}

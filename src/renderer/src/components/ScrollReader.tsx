@@ -25,6 +25,7 @@ interface ScrollReaderProps {
   pages: ComicPage[]
   initialPage: number
   initialPageRatio?: number
+  currentPage: number
   jumpPage: number
   jumpToken: number
   zoom: number
@@ -50,6 +51,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       pages,
       initialPage,
       initialPageRatio,
+      currentPage,
       jumpPage,
       jumpToken,
       zoom,
@@ -66,9 +68,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     const scrollFrameRef = useRef<number | null>(null)
     const restoredRef = useRef(false)
     const zoomAnchorRef = useRef<{ index: number; ratio: number } | null>(null)
-    const anchorActiveRef = useRef(true)
-    const userInteractedRef = useRef(false)
-    const anchorRatioRef = useRef(clamp(initialPageRatio ?? 0, 0, 1))
+    const scrollAnchorRef = useRef<{ index: number; top: number } | null>(null)
     const keyboardAnimRef = useRef<number | null>(null)
     const keyboardTargetRef = useRef(0)
     const keyboardHoldingRef = useRef(false)
@@ -81,6 +81,32 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       () => new Set([initialPage])
     )
     const [loadedPages, setLoadedPages] = useState<Set<number>>(() => new Set())
+    const [priorityPending, setPriorityPending] = useState(true)
+
+    useEffect(() => {
+      setPriorityPending(!loadedPages.has(currentPage))
+    }, [currentPage, loadedPages])
+
+    useEffect(() => {
+      setNearPages((current) => {
+        let changed = false
+        const next = new Set(current)
+        for (let offset = -2; offset <= 2; offset += 1) {
+          const index = currentPage + offset
+          if (index >= 0 && index < pages.length && !next.has(index)) {
+            next.add(index)
+            changed = true
+          }
+        }
+        return changed ? next : current
+      })
+    }, [currentPage, pages.length])
+
+    useEffect(() => {
+      if (!priorityPending) return
+      const timer = window.setTimeout(() => setPriorityPending(false), 2500)
+      return () => window.clearTimeout(timer)
+    }, [priorityPending, currentPage])
 
     const report = useCallback(
       (index: number, force = false): void => {
@@ -225,7 +251,6 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
 
       // 首帧直接定位到保存页，不能再等第一页图片加载完，否则会先闪一下第一页。
       const pageRatio = clamp(initialPageRatio ?? 0, 0, 1)
-      anchorRatioRef.current = pageRatio
       const target =
         pageRatio > 0
           ? element.offsetTop +
@@ -233,55 +258,43 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
             container.clientHeight * 0.45
           : element.offsetTop - 12
       container.scrollTop = Math.max(0, target)
+      scrollAnchorRef.current = {
+        index: initialPage,
+        top: element.offsetTop - container.scrollTop
+      }
       visibleIndexRef.current = initialPage
       report(initialPage, true)
     }, [initialPage, initialPageRatio, pages, report])
 
-    // 图片陆续加载会撑高上方页面，初始几秒内把保存页锚回原来的位置，避免内容漂移。
+    // 图片加载会改变页面高度；内容尺寸变化时把当前阅读页锚回原位置，避免跳页后漂移。
     useEffect(() => {
       const container = containerRef.current
       const content = contentRef.current
       if (!container || !content) return
 
       const anchor = (): void => {
-        if (!anchorActiveRef.current || userInteractedRef.current) return
-        const element = pageRefs.current[initialPage]
+        if (zoomAnchorRef.current) return
+        const current = scrollAnchorRef.current
+        if (!current) return
+        const element = pageRefs.current[current.index]
         if (!element) return
-        const ratio = anchorRatioRef.current
-        const target =
-          ratio > 0
-            ? element.offsetTop +
-              element.offsetHeight * ratio -
-              container.clientHeight * 0.45
-            : element.offsetTop - 12
+        const maxScroll = Math.max(
+          0,
+          container.scrollHeight - container.clientHeight
+        )
+        const target = Math.min(
+          maxScroll,
+          Math.max(0, element.offsetTop - current.top)
+        )
         if (Math.abs(container.scrollTop - target) > 1) {
-          container.scrollTop = Math.max(0, target)
+          container.scrollTop = target
         }
       }
 
       const observer = new ResizeObserver(anchor)
       observer.observe(content)
-
-      const stop = (): void => {
-        userInteractedRef.current = true
-        anchorActiveRef.current = false
-      }
-      const timer = window.setTimeout(() => {
-        anchorActiveRef.current = false
-      }, 5000)
-
-      window.addEventListener('pointerdown', stop, { capture: true })
-      window.addEventListener('wheel', stop, { passive: true, capture: true })
-      window.addEventListener('keydown', stop, { capture: true })
-
-      return () => {
-        observer.disconnect()
-        window.clearTimeout(timer)
-        window.removeEventListener('pointerdown', stop, { capture: true })
-        window.removeEventListener('wheel', stop, { capture: true })
-        window.removeEventListener('keydown', stop, { capture: true })
-      }
-    }, [initialPage])
+      return () => observer.disconnect()
+    }, [])
 
     useEffect(() => {
       if (jumpToken <= 0) return
@@ -289,6 +302,10 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       const element = pageRefs.current[jumpPage]
       if (!container || !element) return
       container.scrollTo({ top: Math.max(0, element.offsetTop - 12), behavior: 'auto' })
+      scrollAnchorRef.current = {
+        index: jumpPage,
+        top: element.offsetTop - container.scrollTop
+      }
       visibleIndexRef.current = jumpPage
       report(jumpPage, true)
     }, [jumpPage, jumpToken, report])
@@ -315,6 +332,10 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
 
       visibleIndexRef.current = anchor.index
       zoomAnchorRef.current = null
+      scrollAnchorRef.current = {
+        index: anchor.index,
+        top: element.offsetTop - container.scrollTop
+      }
       report(anchor.index, true)
     }, [zoom, report])
 
@@ -431,10 +452,29 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       []
     )
 
+    const updateScrollAnchor = (): void => {
+      const container = containerRef.current
+      if (!container || container.clientHeight <= 0) return
+      const rect = container.getBoundingClientRect()
+      const hit = document.elementFromPoint(
+        rect.left + rect.width / 2,
+        rect.top + rect.height / 2
+      ) as HTMLElement | null
+      const pageElement = hit?.closest('.scroll-page') as HTMLElement | null
+      if (!pageElement) return
+      const index = Number(pageElement.dataset.index)
+      if (!Number.isFinite(index)) return
+      scrollAnchorRef.current = {
+        index,
+        top: pageElement.offsetTop - container.scrollTop
+      }
+    }
+
     const handleScroll = (): void => {
       if (scrollFrameRef.current !== null) return
       scrollFrameRef.current = requestAnimationFrame(() => {
         scrollFrameRef.current = null
+        updateScrollAnchor()
         report(visibleIndexRef.current)
       })
     }
@@ -493,6 +533,9 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
           setFirstAspect(image.naturalWidth / image.naturalHeight)
         }
       }
+      if (index === currentPage) {
+        setPriorityPending(false)
+      }
       setLoadedPages((current) => {
         if (current.has(index)) return current
         const next = new Set(current)
@@ -529,7 +572,9 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
                 <ScrollPageImage
                   page={page}
                   index={index}
-                  enabled={nearPages.has(index)}
+                  enabled={index === currentPage || nearPages.has(index)}
+                  deferred={priorityPending && index !== currentPage}
+                  priority={index === currentPage}
                   onLoaded={handlePageLoaded}
                 />
               </div>
@@ -546,27 +591,40 @@ function ScrollPageImage({
   page,
   index,
   enabled,
+  deferred,
+  priority,
   onLoaded
 }: {
   page: ComicPage
   index: number
   enabled: boolean
+  deferred: boolean
+  priority: boolean
   onLoaded?: (index: number, image: HTMLImageElement) => void
 }): React.JSX.Element | null {
-  const src = useDisplayImage(pageSource(page), READER_IMAGE_WIDTH, enabled)
+  const src = useDisplayImage(
+    pageSource(page),
+    READER_IMAGE_WIDTH,
+    enabled,
+    0,
+    deferred
+  )
+  const [loaded, setLoaded] = useState(false)
 
   if (!src) return null
+  if (deferred && !loaded) return null
 
   return (
     <img
       src={src}
       alt={`第 ${index + 1} 页：${page.name}`}
-      loading="lazy"
+      loading={priority ? 'eager' : 'lazy'}
       decoding="async"
       draggable={false}
-      onLoad={
-        onLoaded ? (event) => onLoaded(index, event.currentTarget) : undefined
-      }
+      onLoad={(event) => {
+        setLoaded(true)
+        onLoaded?.(index, event.currentTarget)
+      }}
     />
   )
 }

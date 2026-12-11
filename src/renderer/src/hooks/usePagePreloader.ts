@@ -100,28 +100,35 @@ export function usePagePreloader({
 
     if (queue.length === 0) return
 
+    const priorityItem = queue[0]
+    if (!priorityItem) return
+    const rest = queue.slice(1)
     let active = 0
     let cursor = 0
+    let startTimer: number | undefined
+
+    const sourceFor = (item: { page: ComicPage; index: number }): {
+      path: string
+      version: string
+    } => ({
+      path: item.page.path,
+      version: `${item.page.modifiedAt}-${item.page.size}`
+    })
 
     const pump = (): void => {
       if (generationRef.current !== generation) return
 
-      while (active < 2 && cursor < queue.length) {
-        const item = queue[cursor]
+      while (active < 2 && cursor < rest.length) {
+        const item = rest[cursor]
         cursor += 1
         if (!item) continue
 
-        const source = {
-          path: item.page.path,
-          version: `${item.page.modifiedAt}-${item.page.size}`
-        }
-
         active += 1
-        void getDisplayImageUrl(source, READER_IMAGE_WIDTH)
+        void getDisplayImageUrl(sourceFor(item), READER_IMAGE_WIDTH)
           .then(async (url) => {
             if (generationRef.current !== generation) return
-            // 只预热最近两页的解码；更远的页保留 blob，翻到时再解码。
-            if (item.index <= current + 2) {
+            // 只预热最近两页的解码；当前页由阅读器自己的 img 解码，避免重复。
+            if (item.index !== current && item.index <= current + 2) {
               const image = new Image()
               image.src = url
               await image.decode().catch(() => undefined)
@@ -135,9 +142,21 @@ export function usePagePreloader({
       }
     }
 
-    pump()
+    const startBackground = (): void => {
+      if (generationRef.current !== generation) return
+      // 先让当前页完成解码显示，再开始后台预加载，避免抢解码资源。
+      startTimer = window.setTimeout(() => {
+        if (generationRef.current !== generation) return
+        pump()
+      }, 150)
+    }
+
+    void getDisplayImageUrl(sourceFor(priorityItem), READER_IMAGE_WIDTH)
+      .then(() => startBackground())
+      .catch(() => startBackground())
 
     return () => {
+      if (startTimer !== undefined) window.clearTimeout(startTimer)
       if (generationRef.current === generation) {
         generationRef.current += 1
       }
