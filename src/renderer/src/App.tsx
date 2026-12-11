@@ -137,6 +137,22 @@ export default function App() {
     [scanCurrentLibrary, settings?.shelves]
   )
 
+  const addShelfRootsFromDrop = useCallback(
+    async (roots: string[]): Promise<void> => {
+      try {
+        const expanded = await api.expandShelfRoots(roots)
+        if (expanded.length === 0) {
+          setNotice('拖入的文件夹下没有包含 2 个以上子文件夹的目录')
+          return
+        }
+        await addShelfPaths(expanded)
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    [addShelfPaths]
+  )
+
   const addShelf = useCallback(async (): Promise<void> => {
     try {
       const roots = await api.pickShelfFolders()
@@ -478,6 +494,7 @@ export default function App() {
         onOpenComic={(comic, queue) => void openComic(comic, queue)}
         onAddShelf={() => void addShelf()}
         onAddShelves={(folders) => void addShelfPaths(folders)}
+        onAddShelfRoots={(folders) => void addShelfRootsFromDrop(folders)}
         onAddSingleComic={() => void addSingleComic()}
         onImportSingleComics={(folders) => void importSingleComics(folders)}
         importingSingles={importingSingles}

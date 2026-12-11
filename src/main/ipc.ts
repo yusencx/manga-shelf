@@ -13,6 +13,7 @@ import type {
 } from '@shared/types'
 import {
   clearLibraryCache,
+  expandShelfRoots,
   getComicDetail,
   getLibraryRoots,
   inspectComic,
@@ -215,6 +216,16 @@ export function registerIpcHandlers(
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options)
     return result.canceled ? [] : result.filePaths
+  })
+
+  ipcMain.handle('library:expandShelfRoots', async (_event, input: unknown) => {
+    if (!Array.isArray(input)) throw new Error('文件夹列表无效')
+    const folderPaths: string[] = []
+    for (const value of input) {
+      if (typeof value !== 'string' || !value.trim() || !isAbsolute(value)) continue
+      folderPaths.push(resolve(value))
+    }
+    return expandShelfRoots(folderPaths)
   })
 
   ipcMain.handle('library:inspectComics', async (_event, input: unknown) => {

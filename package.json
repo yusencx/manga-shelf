@@ -1,6 +1,6 @@
 {
   "name": "manga-shelf",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "轻量本地漫画阅读器",
   "author": "MangaShelf",
   "main": "./out/main/index.js",

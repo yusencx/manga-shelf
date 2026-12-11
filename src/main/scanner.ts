@@ -70,6 +70,33 @@ export function isPathInsideAny(roots: string[], child: string): boolean {
   return roots.some((root) => isPathInside(root, child))
 }
 
+export async function expandShelfRoots(roots: string[]): Promise<string[]> {
+  const expanded = new Map<string, string>()
+  for (const root of roots) {
+    const entries = await readdir(root, { withFileTypes: true }).catch(() => null)
+    if (!entries) continue
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue
+      if (entry.name.startsWith('.') || IGNORED_FOLDER_NAMES.has(entry.name)) continue
+      const childPath = join(root, entry.name)
+      const childEntries = await readdir(childPath, { withFileTypes: true }).catch(
+        () => null
+      )
+      if (!childEntries) continue
+      const subfolderCount = childEntries.filter(
+        (child) =>
+          child.isDirectory() &&
+          !child.name.startsWith('.') &&
+          !IGNORED_FOLDER_NAMES.has(child.name)
+      ).length
+      if (subfolderCount < 2) continue
+      const key = process.platform === 'win32' ? childPath.toLowerCase() : childPath
+      if (!expanded.has(key)) expanded.set(key, childPath)
+    }
+  }
+  return Array.from(expanded.values())
+}
+
 export function getLibraryRoots(
   settings: Pick<Settings, 'shelves' | 'singleComics'>
 ): string[] {

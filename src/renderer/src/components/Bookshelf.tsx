@@ -24,6 +24,7 @@ interface BookshelfProps {
   onOpenComic: (comic: ComicSummary, queue: ComicSummary[]) => void
   onAddShelf: () => void
   onAddShelves: (folders: string[]) => void
+  onAddShelfRoots: (folders: string[]) => void
   onAddSingleComic: () => void
   onImportSingleComics: (folders: string[]) => void
   onRemoveSingleComic: (comic: ComicSummary) => void
@@ -63,6 +64,7 @@ export function Bookshelf({
   onOpenComic,
   onAddShelf,
   onAddShelves,
+  onAddShelfRoots,
   onAddSingleComic,
   onImportSingleComics,
   onRemoveSingleComic,
@@ -216,7 +218,7 @@ export function Bookshelf({
         // 忽略不是磁盘文件夹的拖入项
       }
     }
-    if (paths.length > 0) onAddShelves(paths)
+    if (paths.length > 0) onAddShelfRoots(paths)
   }
 
   const allComics = useMemo(() => {
