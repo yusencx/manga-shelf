@@ -103,7 +103,7 @@ function sanitizeSettingsPatch(input: unknown): Partial<Settings> {
       singles.push(resolved)
     }
 
-    patch.singleComics = singles.slice(0, 500)
+    patch.singleComics = singles.slice(0, 5000)
   }
 
   if (isOneOf(raw.defaultMode, READING_MODES)) patch.defaultMode = raw.defaultMode

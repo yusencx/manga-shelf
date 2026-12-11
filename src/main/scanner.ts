@@ -70,31 +70,63 @@ export function isPathInsideAny(roots: string[], child: string): boolean {
   return roots.some((root) => isPathInside(root, child))
 }
 
-export async function expandShelfRoots(roots: string[]): Promise<string[]> {
-  const expanded = new Map<string, string>()
+export interface ExpandedShelfRoots {
+  shelves: string[]
+  singles: string[]
+}
+
+export async function expandShelfRoots(roots: string[]): Promise<ExpandedShelfRoots> {
+  const shelves = new Map<string, string>()
+  const singles = new Map<string, string>()
+
+  const addPath = (map: Map<string, string>, path: string): void => {
+    const key = process.platform === 'win32' ? path.toLowerCase() : path
+    if (!map.has(key)) map.set(key, path)
+  }
+
+  const visit = async (path: string, depth: number): Promise<void> => {
+    if (depth > MAX_SCAN_DEPTH) return
+    const entries = await readdir(path, { withFileTypes: true }).catch(() => null)
+    if (!entries) return
+
+    const subdirs = entries.filter(
+      (entry) =>
+        entry.isDirectory() &&
+        !entry.name.startsWith('.') &&
+        !IGNORED_FOLDER_NAMES.has(entry.name)
+    )
+    const hasImages = entries.some(
+      (entry) => entry.isFile() && !entry.name.startsWith('.') && isImageFile(entry.name)
+    )
+
+    // 2 个以上子文件夹的分支点作为书架；整棵子树交给书架扫描。
+    if (subdirs.length >= 2) {
+      addPath(shelves, path)
+      return
+    }
+
+    // 单子目录链上的图片文件夹作为单本漫画。
+    if (hasImages) addPath(singles, path)
+
+    if (subdirs.length === 1) {
+      await visit(join(path, subdirs[0].name), depth + 1)
+    }
+  }
+
   for (const root of roots) {
     const entries = await readdir(root, { withFileTypes: true }).catch(() => null)
     if (!entries) continue
     for (const entry of entries) {
       if (!entry.isDirectory()) continue
       if (entry.name.startsWith('.') || IGNORED_FOLDER_NAMES.has(entry.name)) continue
-      const childPath = join(root, entry.name)
-      const childEntries = await readdir(childPath, { withFileTypes: true }).catch(
-        () => null
-      )
-      if (!childEntries) continue
-      const subfolderCount = childEntries.filter(
-        (child) =>
-          child.isDirectory() &&
-          !child.name.startsWith('.') &&
-          !IGNORED_FOLDER_NAMES.has(child.name)
-      ).length
-      if (subfolderCount < 2) continue
-      const key = process.platform === 'win32' ? childPath.toLowerCase() : childPath
-      if (!expanded.has(key)) expanded.set(key, childPath)
+      await visit(join(root, entry.name), 1)
     }
   }
-  return Array.from(expanded.values())
+
+  return {
+    shelves: Array.from(shelves.values()),
+    singles: Array.from(singles.values())
+  }
 }
 
 export function getLibraryRoots(

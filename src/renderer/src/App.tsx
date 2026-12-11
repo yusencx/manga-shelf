@@ -141,16 +141,49 @@ export default function App() {
     async (roots: string[]): Promise<void> => {
       try {
         const expanded = await api.expandShelfRoots(roots)
-        if (expanded.length === 0) {
-          setNotice('拖入的文件夹下没有包含 2 个以上子文件夹的目录')
+        const currentShelves = settings?.shelves ?? []
+        const currentSingles = settings?.singleComics ?? []
+        const shelfKeys = new Set(
+          currentShelves.map((shelf) => shelf.rootPath.toLowerCase())
+        )
+        const singleKeys = new Set(
+          currentSingles.map((comicPath) => comicPath.toLowerCase())
+        )
+
+        const newShelves = expanded.shelves.filter(
+          (root) => !shelfKeys.has(root.toLowerCase())
+        )
+        const newSingles = expanded.singles.filter(
+          (folderPath) => !singleKeys.has(folderPath.toLowerCase())
+        )
+
+        if (newShelves.length === 0 && newSingles.length === 0) {
+          setNotice('没有新的书架或单本漫画可添加')
           return
         }
-        await addShelfPaths(expanded)
+
+        const next = await api.updateSettings({
+          shelves: [
+            ...currentShelves,
+            ...newShelves.map((root) => ({
+              id: root,
+              name: folderName(root),
+              rootPath: root
+            }))
+          ],
+          singleComics: [...currentSingles, ...newSingles]
+        })
+        setSettings(next)
+        setScan(null)
+        await scanCurrentLibrary()
+        setNotice(
+          `已添加 ${newShelves.length} 个书架、${newSingles.length} 本单本漫画`
+        )
       } catch (error) {
         setNotice(errorMessage(error))
       }
     },
-    [addShelfPaths]
+    [scanCurrentLibrary, settings?.shelves, settings?.singleComics]
   )
 
   const addShelf = useCallback(async (): Promise<void> => {
