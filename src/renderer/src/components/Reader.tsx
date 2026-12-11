@@ -100,6 +100,7 @@ export function Reader({
   const [zoom, setZoom] = useState(
     settings.defaultMode === 'paged' ? initialPagedZoom : initialScrollZoom
   )
+  const keyboardScrollStep = clamp(settings.keyboardScrollStep ?? 0.3, 0.05, 0.9)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const zoomByModeRef = useRef({ paged: initialPagedZoom, scroll: initialScrollZoom })
@@ -426,17 +427,20 @@ export function Reader({
         case 'ArrowUp':
           event.preventDefault()
           if (mode === 'paged') navigate(-1)
-          else scrollRef.current?.scrollByViewport(-1)
+          else scrollRef.current?.scrollByViewport(-1, keyboardScrollStep)
           break
         case 'ArrowDown':
           event.preventDefault()
           if (mode === 'paged') navigate(1)
-          else scrollRef.current?.scrollByViewport(1)
+          else scrollRef.current?.scrollByViewport(1, keyboardScrollStep)
           break
         case ' ':
           event.preventDefault()
           if (mode === 'paged') navigate(1)
-          else scrollRef.current?.scrollByViewport(event.shiftKey ? -1 : 1)
+          else scrollRef.current?.scrollByViewport(
+            event.shiftKey ? -1 : 1,
+            keyboardScrollStep
+          )
           break
         case 'PageDown':
           event.preventDefault()
@@ -498,6 +502,7 @@ export function Reader({
     changeMode,
     close,
     direction,
+    keyboardScrollStep,
     mode,
     navigate,
     resetZoom,

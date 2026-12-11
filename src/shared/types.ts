@@ -79,6 +79,7 @@ export interface Settings {
   preloadCount: number
   memoryBudgetMB: number
   chromeGradientOpacity: number
+  keyboardScrollStep: number
   pagedZoom: number
   scrollZoom: number
   comicsPerPage: number

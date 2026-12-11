@@ -230,6 +230,29 @@ export function SettingsDialog({
                 控制阅读器顶部和底部渐变遮罩的强度，0% 为完全透明，100% 为默认。
               </p>
             </div>
+
+            <div className="field-block">
+              <div className="field-line">
+                <span>键盘滚动步长</span>
+                <strong>
+                  {Math.round((draft.keyboardScrollStep ?? 0.3) * 100)}%
+                </strong>
+              </div>
+              <input
+                type="range"
+                min={5}
+                max={90}
+                step={5}
+                value={Math.round((draft.keyboardScrollStep ?? 0.3) * 100)}
+                onChange={(event) =>
+                  update('keyboardScrollStep', Number(event.target.value) / 100)
+                }
+                aria-label="键盘滚动步长"
+              />
+              <p className="field-hint">
+                上下滚动模式下方向键和空格每次滚动的视口比例，越小越平滑。
+              </p>
+            </div>
           </section>
 
           <section className="settings-section">

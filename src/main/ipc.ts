@@ -127,6 +127,14 @@ function sanitizeSettingsPatch(input: unknown): Partial<Settings> {
       Math.round(clamp(raw.chromeGradientOpacity, 0, 1) * 100) / 100
   }
 
+  if (
+    typeof raw.keyboardScrollStep === 'number' &&
+    Number.isFinite(raw.keyboardScrollStep)
+  ) {
+    patch.keyboardScrollStep =
+      Math.round(clamp(raw.keyboardScrollStep, 0.05, 0.9) * 100) / 100
+  }
+
   if (typeof raw.pagedZoom === 'number' && Number.isFinite(raw.pagedZoom)) {
     patch.pagedZoom = Math.round(clamp(raw.pagedZoom, 0.25, 2) * 100) / 100
   }

@@ -33,7 +33,7 @@ interface ScrollReaderProps {
 }
 
 export interface ScrollReaderHandle {
-  scrollByViewport: (direction: 1 | -1) => void
+  scrollByViewport: (direction: 1 | -1, ratio?: number) => void
   scrollToEdge: (edge: 'top' | 'bottom') => void
   prepareZoom: () => void
 }
@@ -325,11 +325,11 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     useImperativeHandle(
       ref,
       () => ({
-        scrollByViewport: (direction: 1 | -1) => {
+        scrollByViewport: (direction: 1 | -1, ratio = 0.9) => {
           const container = containerRef.current
           if (!container) return
           container.scrollBy({
-            top: direction * container.clientHeight * 0.9,
+            top: direction * container.clientHeight * ratio,
             behavior: 'smooth'
           })
         },
