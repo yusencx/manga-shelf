@@ -35,6 +35,12 @@ interface ScrollReaderProps {
 export interface ScrollReaderHandle {
   scrollByViewport: (direction: 1 | -1, ratio?: number) => void
   scrollToEdge: (edge: 'top' | 'bottom') => void
+  startKeyboardScroll: (
+    direction: 1 | -1,
+    stepRatio: number,
+    speedRatio: number
+  ) => void
+  stopKeyboardScroll: () => void
   prepareZoom: () => void
 }
 
@@ -63,6 +69,12 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     const anchorActiveRef = useRef(true)
     const userInteractedRef = useRef(false)
     const anchorRatioRef = useRef(clamp(initialPageRatio ?? 0, 0, 1))
+    const keyboardAnimRef = useRef<number | null>(null)
+    const keyboardTargetRef = useRef(0)
+    const keyboardHoldingRef = useRef(false)
+    const keyboardDirectionRef = useRef<1 | -1>(1)
+    const keyboardSpeedRef = useRef(0)
+    const keyboardLastRef = useRef(0)
     const [firstAspect, setFirstAspect] = useState<number | null>(null)
     const [containerWidth, setContainerWidth] = useState(0)
     const [nearPages, setNearPages] = useState<Set<number>>(
@@ -314,6 +326,102 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       }
     }, [])
 
+    useEffect(() => {
+      return () => {
+        keyboardHoldingRef.current = false
+        if (keyboardAnimRef.current !== null) {
+          cancelAnimationFrame(keyboardAnimRef.current)
+          keyboardAnimRef.current = null
+        }
+      }
+    }, [])
+
+    const stopKeyboardScroll = useCallback((): void => {
+      keyboardHoldingRef.current = false
+    }, [])
+
+    const cancelKeyboardScroll = useCallback((): void => {
+      keyboardHoldingRef.current = false
+      if (keyboardAnimRef.current !== null) {
+        cancelAnimationFrame(keyboardAnimRef.current)
+        keyboardAnimRef.current = null
+      }
+    }, [])
+
+    const startKeyboardScroll = useCallback(
+      (direction: 1 | -1, stepRatio: number, speedRatio: number): void => {
+        const container = containerRef.current
+        if (!container) return
+
+        const stepPx = container.clientHeight * clamp(stepRatio, 0.02, 1)
+        const speedPx = container.clientHeight * clamp(speedRatio, 0.05, 3)
+
+        if (
+          keyboardHoldingRef.current &&
+          keyboardDirectionRef.current === direction
+        ) {
+          keyboardSpeedRef.current = speedPx
+          return
+        }
+
+        keyboardDirectionRef.current = direction
+        keyboardHoldingRef.current = true
+        keyboardSpeedRef.current = speedPx
+        const maxScroll = Math.max(
+          0,
+          container.scrollHeight - container.clientHeight
+        )
+        keyboardTargetRef.current = clamp(
+          container.scrollTop + direction * stepPx,
+          0,
+          maxScroll
+        )
+
+        if (keyboardAnimRef.current !== null) return
+
+        keyboardLastRef.current = performance.now()
+        const tick = (now: number): void => {
+          keyboardAnimRef.current = null
+          const currentContainer = containerRef.current
+          if (!currentContainer) return
+
+          const dt = Math.min(
+            0.05,
+            Math.max(0.001, (now - keyboardLastRef.current) / 1000)
+          )
+          keyboardLastRef.current = now
+          const max = Math.max(
+            0,
+            currentContainer.scrollHeight - currentContainer.clientHeight
+          )
+
+          if (keyboardHoldingRef.current) {
+            keyboardTargetRef.current = clamp(
+              keyboardTargetRef.current +
+                keyboardDirectionRef.current * keyboardSpeedRef.current * dt,
+              0,
+              max
+            )
+          }
+
+          const current = currentContainer.scrollTop
+          const diff = keyboardTargetRef.current - current
+          if (Math.abs(diff) < 0.5 && !keyboardHoldingRef.current) return
+
+          const followSpeed = Math.max(
+            keyboardSpeedRef.current * 2,
+            currentContainer.clientHeight * 0.8
+          )
+          const maxMove = followSpeed * dt
+          const move = Math.max(-maxMove, Math.min(maxMove, diff))
+          currentContainer.scrollTop = clamp(current + move, 0, max)
+          keyboardAnimRef.current = requestAnimationFrame(tick)
+        }
+        keyboardAnimRef.current = requestAnimationFrame(tick)
+      },
+      []
+    )
+
     const handleScroll = (): void => {
       if (scrollFrameRef.current !== null) return
       scrollFrameRef.current = requestAnimationFrame(() => {
@@ -341,9 +449,11 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
             behavior: 'smooth'
           })
         },
+        startKeyboardScroll,
+        stopKeyboardScroll,
         prepareZoom: captureZoomAnchor
       }),
-      [captureZoomAnchor]
+      [captureZoomAnchor, startKeyboardScroll, stopKeyboardScroll]
     )
 
     // 每页用自己的宽高比占位；图片加载完成后撤掉 minHeight，避免矮页留下大片黑边。
@@ -386,6 +496,8 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
           className="scroll-reader"
           ref={containerRef}
           onScroll={handleScroll}
+          onWheel={cancelKeyboardScroll}
+          onPointerDown={cancelKeyboardScroll}
           onClick={onToggleUi}
         >
           <div className="scroll-reader-content" ref={contentRef}>

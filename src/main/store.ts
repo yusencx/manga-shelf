@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memoryBudgetMB: 1024,
   chromeGradientOpacity: 1,
   keyboardScrollStep: 0.3,
+  keyboardScrollSpeed: 1,
   pagedZoom: 1,
   scrollZoom: 1,
   comicsPerPage: 24

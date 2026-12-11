@@ -101,6 +101,7 @@ export function Reader({
     settings.defaultMode === 'paged' ? initialPagedZoom : initialScrollZoom
   )
   const keyboardScrollStep = clamp(settings.keyboardScrollStep ?? 0.3, 0.05, 0.9)
+  const keyboardScrollSpeed = clamp(settings.keyboardScrollSpeed ?? 1, 0.2, 2)
 
   const rootRef = useRef<HTMLDivElement>(null)
   const zoomByModeRef = useRef({ paged: initialPagedZoom, scroll: initialScrollZoom })
@@ -391,6 +392,30 @@ export function Reader({
   }, [buildProgress, detail.summary.folderPath, flushZoom, hasNext, nextLoading, onNext])
 
   useEffect(() => {
+    const handleKeyUp = (event: KeyboardEvent): void => {
+      if (
+        event.key === 'ArrowLeft' ||
+        event.key === 'ArrowRight' ||
+        event.key === 'ArrowUp' ||
+        event.key === 'ArrowDown' ||
+        event.key === ' '
+      ) {
+        scrollRef.current?.stopKeyboardScroll()
+      }
+    }
+    const handleBlur = (): void => {
+      scrollRef.current?.stopKeyboardScroll()
+    }
+
+    window.addEventListener('keyup', handleKeyUp)
+    window.addEventListener('blur', handleBlur)
+    return () => {
+      window.removeEventListener('keyup', handleKeyUp)
+      window.removeEventListener('blur', handleBlur)
+    }
+  }, [])
+
+  useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
       const target = event.target as HTMLElement | null
       const isFormField = Boolean(
@@ -413,7 +438,11 @@ export function Reader({
           if (mode === 'paged') {
             navigate(direction === 'ltr' ? -1 : 1)
           } else {
-            scrollRef.current?.scrollByViewport(-1)
+            scrollRef.current?.startKeyboardScroll(
+              -1,
+              keyboardScrollStep,
+              keyboardScrollSpeed
+            )
           }
           break
         case 'ArrowRight':
@@ -421,25 +450,38 @@ export function Reader({
           if (mode === 'paged') {
             navigate(direction === 'ltr' ? 1 : -1)
           } else {
-            scrollRef.current?.scrollByViewport(1)
+            scrollRef.current?.startKeyboardScroll(
+              1,
+              keyboardScrollStep,
+              keyboardScrollSpeed
+            )
           }
           break
         case 'ArrowUp':
           event.preventDefault()
           if (mode === 'paged') navigate(-1)
-          else scrollRef.current?.scrollByViewport(-1, keyboardScrollStep)
+          else scrollRef.current?.startKeyboardScroll(
+            -1,
+            keyboardScrollStep,
+            keyboardScrollSpeed
+          )
           break
         case 'ArrowDown':
           event.preventDefault()
           if (mode === 'paged') navigate(1)
-          else scrollRef.current?.scrollByViewport(1, keyboardScrollStep)
+          else scrollRef.current?.startKeyboardScroll(
+            1,
+            keyboardScrollStep,
+            keyboardScrollSpeed
+          )
           break
         case ' ':
           event.preventDefault()
           if (mode === 'paged') navigate(1)
-          else scrollRef.current?.scrollByViewport(
+          else scrollRef.current?.startKeyboardScroll(
             event.shiftKey ? -1 : 1,
-            keyboardScrollStep
+            keyboardScrollStep,
+            keyboardScrollSpeed
           )
           break
         case 'PageDown':
@@ -502,6 +544,7 @@ export function Reader({
     changeMode,
     close,
     direction,
+    keyboardScrollSpeed,
     keyboardScrollStep,
     mode,
     navigate,

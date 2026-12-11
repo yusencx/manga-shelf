@@ -80,6 +80,7 @@ export interface Settings {
   memoryBudgetMB: number
   chromeGradientOpacity: number
   keyboardScrollStep: number
+  keyboardScrollSpeed: number
   pagedZoom: number
   scrollZoom: number
   comicsPerPage: number

@@ -253,6 +253,29 @@ export function SettingsDialog({
                 上下滚动模式下方向键和空格每次滚动的视口比例，越小越平滑。
               </p>
             </div>
+
+            <div className="field-block">
+              <div className="field-line">
+                <span>键盘长按速度</span>
+                <strong>
+                  {Math.round((draft.keyboardScrollSpeed ?? 1) * 100)}%
+                </strong>
+              </div>
+              <input
+                type="range"
+                min={20}
+                max={200}
+                step={10}
+                value={Math.round((draft.keyboardScrollSpeed ?? 1) * 100)}
+                onChange={(event) =>
+                  update('keyboardScrollSpeed', Number(event.target.value) / 100)
+                }
+                aria-label="键盘长按速度"
+              />
+              <p className="field-hint">
+                长按方向键或空格时的持续滚动速度，按视口高度的百分比每秒。
+              </p>
+            </div>
           </section>
 
           <section className="settings-section">
