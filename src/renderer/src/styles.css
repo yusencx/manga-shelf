@@ -468,6 +468,7 @@ select:focus-visible {
 }
 
 .shelf-scroll {
+  position: relative;
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;

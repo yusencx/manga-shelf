@@ -520,7 +520,21 @@ export function Bookshelf({
       </header>
 
       {!hasLibrary ? (
-        <main className="shelf-scroll">
+        <main
+          className={`shelf-scroll ${shelfDragActive ? 'is-drop-target' : ''}`}
+          onDragOver={handleShelfDragOver}
+          onDragLeave={handleShelfDragLeave}
+          onDrop={handleShelfDrop}
+        >
+          {shelfDragActive && (
+            <div className="drop-overlay">
+              <div className="drop-overlay-inner">
+                <Icon name="folder" size={28} />
+                <strong>松开添加书架</strong>
+                <span>会把该文件夹添加为书架，并递归扫描子文件夹</span>
+              </div>
+            </div>
+          )}
           <div className="shelf-content">
             <WelcomePanel onAddShelf={onAddShelf} />
           </div>
