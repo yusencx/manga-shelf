@@ -9,9 +9,17 @@ import {
   type RefObject
 } from 'react'
 import { useDisplayImage } from '../hooks/useDisplayImage'
-import { READER_IMAGE_WIDTH } from '../utils/display-image'
+import {
+  READER_IMAGE_WIDTH,
+  peekDisplayImageSize,
+  rememberDisplayImageSize
+} from '../utils/display-image'
 import type { ComicPage } from '@shared/types'
 import { clamp } from '../utils/format'
+
+function pageSource(page: ComicPage): { path: string; version: string } {
+  return { path: page.path, version: `${page.modifiedAt}-${page.size}` }
+}
 
 interface ScrollReaderProps {
   pages: ComicPage[]
@@ -57,6 +65,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     const [nearPages, setNearPages] = useState<Set<number>>(
       () => new Set([initialPage])
     )
+    const [loadedPages, setLoadedPages] = useState<Set<number>>(() => new Set())
 
     const report = useCallback(
       (index: number, force = false): void => {
@@ -278,10 +287,39 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       [captureZoomAnchor]
     )
 
-    const placeholderHeight =
-      firstAspect && firstAspect > 0 && containerWidth > 0
-        ? `${(Math.min(containerWidth, 900) * zoom) / firstAspect}px`
-        : '72vh'
+    // 每页用自己的宽高比占位；图片加载完成后撤掉 minHeight，避免矮页留下大片黑边。
+    const placeholderHeightFor = (index: number): string | undefined => {
+      if (loadedPages.has(index)) return undefined
+      const page = pages[index]
+      const size = page
+        ? peekDisplayImageSize(pageSource(page), READER_IMAGE_WIDTH)
+        : null
+      const aspect =
+        size && size.width > 0 && size.height > 0
+          ? size.width / size.height
+          : firstAspect
+      if (!aspect || aspect <= 0 || containerWidth <= 0) return '72vh'
+      return `${(Math.min(containerWidth, 900) * zoom) / aspect}px`
+    }
+
+    const handlePageLoaded = (index: number, image: HTMLImageElement): void => {
+      const page = pages[index]
+      if (page && image.naturalWidth > 0 && image.naturalHeight > 0) {
+        rememberDisplayImageSize(pageSource(page), READER_IMAGE_WIDTH, {
+          width: image.naturalWidth,
+          height: image.naturalHeight
+        })
+        if (index === initialPage) {
+          setFirstAspect(image.naturalWidth / image.naturalHeight)
+        }
+      }
+      setLoadedPages((current) => {
+        if (current.has(index)) return current
+        const next = new Set(current)
+        next.add(index)
+        return next
+      })
+    }
 
     return (
       <>
@@ -301,7 +339,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
                   pageRefs.current[index] = element
                 }}
                 style={{
-                  minHeight: placeholderHeight,
+                  minHeight: placeholderHeightFor(index),
                   width: `${zoom * 100}%`,
                   maxWidth: `${900 * zoom}px`
                 }}
@@ -310,15 +348,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
                   page={page}
                   index={index}
                   enabled={nearPages.has(index)}
-                  onFirstLoad={
-                    index === initialPage
-                      ? (image) => {
-                          if (image.naturalWidth > 0 && image.naturalHeight > 0) {
-                            setFirstAspect(image.naturalWidth / image.naturalHeight)
-                          }
-                        }
-                      : undefined
-                  }
+                  onLoaded={handlePageLoaded}
                 />
               </div>
             ))}
@@ -334,18 +364,14 @@ function ScrollPageImage({
   page,
   index,
   enabled,
-  onFirstLoad
+  onLoaded
 }: {
   page: ComicPage
   index: number
   enabled: boolean
-  onFirstLoad?: (image: HTMLImageElement) => void
+  onLoaded?: (index: number, image: HTMLImageElement) => void
 }): React.JSX.Element | null {
-  const src = useDisplayImage(
-    { path: page.path, version: `${page.modifiedAt}-${page.size}` },
-    READER_IMAGE_WIDTH,
-    enabled
-  )
+  const src = useDisplayImage(pageSource(page), READER_IMAGE_WIDTH, enabled)
 
   if (!src) return null
 
@@ -356,7 +382,9 @@ function ScrollPageImage({
       loading="lazy"
       decoding="async"
       draggable={false}
-      onLoad={onFirstLoad ? (event) => onFirstLoad(event.currentTarget) : undefined}
+      onLoad={
+        onLoaded ? (event) => onLoaded(index, event.currentTarget) : undefined
+      }
     />
   )
 }
