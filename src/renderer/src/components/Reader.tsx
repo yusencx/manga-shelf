@@ -21,6 +21,7 @@ interface ReaderProps {
   hasNext: boolean
   nextLoading: boolean
   onZoomChange: (zoom: { paged: number; scroll: number }) => void
+  onSettingsChange: (patch: Partial<Settings>) => void
   onNext: (progress: ReadingProgress) => void
   onClose: (progress: ReadingProgress) => void
 }
@@ -81,6 +82,7 @@ export function Reader({
   hasNext,
   nextLoading,
   onZoomChange,
+  onSettingsChange,
   onNext,
   onClose
 }: ReaderProps): React.JSX.Element {
@@ -240,20 +242,23 @@ export function Reader({
       }
       setMode(next)
       setZoom(zoomByModeRef.current[next])
+      onSettingsChange({ defaultMode: next })
     },
-    [mode, page]
+    [mode, onSettingsChange, page]
   )
 
   const cycleFit = useCallback((): void => {
-    setFitMode((current) => {
-      const index = FIT_ORDER.indexOf(current)
-      return FIT_ORDER[(index + 1) % FIT_ORDER.length]
-    })
-  }, [])
+    const index = FIT_ORDER.indexOf(fitMode)
+    const next = FIT_ORDER[(index + 1) % FIT_ORDER.length]
+    setFitMode(next)
+    onSettingsChange({ fitMode: next })
+  }, [fitMode, onSettingsChange])
 
   const toggleDirection = useCallback((): void => {
-    setDirection((current) => (current === 'ltr' ? 'rtl' : 'ltr'))
-  }, [])
+    const next = direction === 'ltr' ? 'rtl' : 'ltr'
+    setDirection(next)
+    onSettingsChange({ direction: next })
+  }, [direction, onSettingsChange])
 
   const prepareZoom = useCallback((): void => {
     if (mode === 'scroll') {

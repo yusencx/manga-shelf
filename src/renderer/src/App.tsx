@@ -418,6 +418,13 @@ export default function App() {
     [scanCurrentLibrary, settings]
   )
 
+  const saveReaderSettings = useCallback(
+    (patch: Partial<Settings>): void => {
+      void applySettings(patch).catch((error) => setNotice(errorMessage(error)))
+    },
+    [applySettings]
+  )
+
   const saveZoom = useCallback(
     async (zoom: { paged: number; scroll: number }): Promise<void> => {
       setSettings((current) =>
@@ -490,6 +497,7 @@ export default function App() {
           hasNext={hasNext}
           nextLoading={nextLoading}
           onZoomChange={handleZoomChange}
+          onSettingsChange={saveReaderSettings}
           onNext={(progressValue) => void openNextComic(progressValue)}
           onClose={closeReader}
         />
