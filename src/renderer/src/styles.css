@@ -1441,10 +1441,6 @@ input[type="range"] {
   user-select: none;
 }
 
-.reader.ui-hidden {
-  cursor: none;
-}
-
 .reader-chrome {
   position: absolute;
   right: 0;
