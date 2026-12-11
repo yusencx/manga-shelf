@@ -175,7 +175,7 @@ async function readComicDetailCached(
   return { dirMtimeMs: info.mtimeMs, detail }
 }
 
-const MAX_SCAN_DEPTH = 16
+const MAX_SCAN_DEPTH = 64
 
 interface DirectoryTask {
   path: string
@@ -216,8 +216,9 @@ async function collectShelfComics(
           !IGNORED_FOLDER_NAMES.has(entry.name)
       )
 
-      // 书架根目录只作为容器；它下面任意层级中，直接包含图片的文件夹视为一本漫画。
-      // 一旦某个文件夹包含图片，就把它当成漫画，不再继续向下扫描，避免把漫画内部子目录拆成多本。
+      // 书架根目录只作为容器；下面任意层级中，直接包含图片的文件夹视为一本漫画。
+      // 即使该文件夹本身是漫画，也继续扫描子目录，避免系列目录封面图导致嵌套漫画被漏掉。
+      let summary: ComicSummary | null = null
       if (imageFiles.length > 0 && task.depth > 0) {
         try {
           const stamped = await readComicDetailCached(
@@ -225,31 +226,36 @@ async function collectShelfComics(
             options.previous?.[task.path],
             options.force
           )
-          if (!stamped) {
+          if (stamped) {
+            collected.set(stamped.detail.summary.folderPath, stamped)
+            summary = stamped.detail.summary
+          } else {
             counters.skippedFolders += 1
-            return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
           }
-          collected.set(stamped.detail.summary.folderPath, stamped)
-          return { summaries: [stamped.detail.summary], dirs: [] as DirectoryTask[] }
         } catch (error) {
           counters.failedFolders += 1
           console.warn(`[scanner] 跳过无法读取的漫画: ${task.path}`, error)
-          return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
         }
       }
 
       if (subdirs.length === 0) {
-        counters.skippedFolders += 1
-        return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+        if (!summary) counters.skippedFolders += 1
+        return {
+          summaries: summary ? [summary] : [],
+          dirs: [] as DirectoryTask[]
+        }
       }
 
       if (task.depth >= MAX_SCAN_DEPTH) {
-        counters.skippedFolders += 1
-        return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
+        if (!summary) counters.skippedFolders += 1
+        return {
+          summaries: summary ? [summary] : [],
+          dirs: [] as DirectoryTask[]
+        }
       }
 
       return {
-        summaries: [] as ComicSummary[],
+        summaries: summary ? [summary] : [],
         dirs: subdirs.map((entry) => ({
           path: join(task.path, entry.name),
           depth: task.depth + 1
