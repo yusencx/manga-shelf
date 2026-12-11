@@ -132,6 +132,10 @@ function sanitizeSettingsPatch(input: unknown): Partial<Settings> {
     patch.scrollZoom = Math.round(clamp(raw.scrollZoom, 0.25, 2) * 100) / 100
   }
 
+  if (typeof raw.comicsPerPage === 'number' && Number.isFinite(raw.comicsPerPage)) {
+    patch.comicsPerPage = clamp(Math.round(raw.comicsPerPage), 6, 120)
+  }
+
   return patch
 }
 
@@ -232,6 +236,10 @@ export function registerIpcHandlers(
   })
 
   ipcMain.handle('progress:get', () => stores.progress.get())
+
+  ipcMain.handle('progress:reset', () => {
+    stores.progress.clear()
+  })
 
   ipcMain.handle('progress:save', (_event, folderPathInput: unknown, input: unknown) => {
     const settings = stores.settings.get()

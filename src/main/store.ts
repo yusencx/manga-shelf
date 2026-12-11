@@ -15,7 +15,8 @@ export const DEFAULT_SETTINGS: Settings = {
   memoryBudgetMB: 1024,
   chromeGradientOpacity: 1,
   pagedZoom: 1,
-  scrollZoom: 1
+  scrollZoom: 1,
+  comicsPerPage: 24
 }
 
 export class JsonFile<T extends object> {
@@ -49,6 +50,12 @@ export class JsonFile<T extends object> {
 
   set(patch: Partial<T>): T {
     this.data = { ...this.data, ...patch }
+    this.queueWrite()
+    return this.data
+  }
+
+  clear(): T {
+    this.data = { ...this.defaults }
     this.queueWrite()
     return this.data
   }

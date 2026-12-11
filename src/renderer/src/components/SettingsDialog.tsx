@@ -14,6 +14,7 @@ interface SettingsDialogProps {
   settings: Settings
   onClose: () => void
   onApply: (patch: Partial<Settings>) => Promise<void>
+  onResetProgress: () => Promise<void>
 }
 
 type BusyState = 'idle' | 'apply'
@@ -87,11 +88,14 @@ function formatMemory(megabytes: number): string {
 export function SettingsDialog({
   settings,
   onClose,
-  onApply
+  onApply,
+  onResetProgress
 }: SettingsDialogProps) {
   const [draft, setDraft] = useState<Settings>(settings)
   const [busy, setBusy] = useState<BusyState>('idle')
   const [localError, setLocalError] = useState<string | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
+  const [resetting, setResetting] = useState(false)
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent): void => {
@@ -117,7 +121,19 @@ export function SettingsDialog({
     }
   }
 
-  const busyNow = busy !== 'idle'
+  const resetProgress = async (): Promise<void> => {
+    setResetting(true)
+    setLocalError(null)
+    try {
+      await onResetProgress()
+      onClose()
+    } catch (error) {
+      setLocalError(errorMessage(error))
+      setResetting(false)
+    }
+  }
+
+  const busyNow = busy !== 'idle' || resetting
 
   return (
     <div
@@ -218,6 +234,33 @@ export function SettingsDialog({
 
           <section className="settings-section">
             <div className="section-title">
+              <h3>书架</h3>
+            </div>
+
+            <div className="field-block">
+              <div className="field-line">
+                <span>每页漫画数</span>
+                <strong>{draft.comicsPerPage} 本</strong>
+              </div>
+              <input
+                type="range"
+                min={6}
+                max={120}
+                step={1}
+                value={draft.comicsPerPage}
+                onChange={(event) =>
+                  update('comicsPerPage', Number(event.target.value))
+                }
+                aria-label="每页漫画数"
+              />
+              <p className="field-hint">
+                “全部”“书架”和“单本漫画”列表都按这个数量分页。
+              </p>
+            </div>
+          </section>
+
+          <section className="settings-section">
+            <div className="section-title">
               <h3>预加载</h3>
             </div>
 
@@ -278,6 +321,47 @@ export function SettingsDialog({
             )}
           </section>
 
+          <section className="settings-section">
+            <div className="section-title">
+              <h3>数据</h3>
+            </div>
+
+            <div className="field-block">
+              <p className="field-hint">
+                清除所有漫画的阅读进度和继续阅读入口，不会删除漫画文件。
+              </p>
+              {confirmReset ? (
+                <div className="button-row">
+                  <button
+                    className="ghost-button"
+                    onClick={() => setConfirmReset(false)}
+                    disabled={busyNow}
+                    type="button"
+                  >
+                    取消
+                  </button>
+                  <button
+                    className="danger-button"
+                    onClick={() => void resetProgress()}
+                    disabled={busyNow}
+                    type="button"
+                  >
+                    {resetting ? '正在重置…' : '确认重置'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  className="danger-button"
+                  onClick={() => setConfirmReset(true)}
+                  disabled={busyNow}
+                  type="button"
+                >
+                  重置所有阅读进度
+                </button>
+              )}
+            </div>
+          </section>
+
           {localError && <div className="form-error">{localError}</div>}
         </div>
 
@@ -285,7 +369,7 @@ export function SettingsDialog({
           <button
             className="ghost-button"
             onClick={onClose}
-            disabled={busy === 'apply'}
+            disabled={busyNow}
             type="button"
           >
             取消

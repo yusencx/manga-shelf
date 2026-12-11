@@ -16,6 +16,7 @@ const api: ElectronAPI = {
   getProgress: () => ipcRenderer.invoke('progress:get'),
   saveProgress: (folderPath: string, progress: ReadingProgress) =>
     ipcRenderer.invoke('progress:save', folderPath, progress),
+  resetProgress: () => ipcRenderer.invoke('progress:reset'),
   openFolder: (folderPath: string) => ipcRenderer.invoke('shell:openFolder', folderPath),
   revealInFolder: (filePath: string) => ipcRenderer.invoke('shell:reveal', filePath)
 }

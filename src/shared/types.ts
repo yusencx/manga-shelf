@@ -81,6 +81,7 @@ export interface Settings {
   chromeGradientOpacity: number
   pagedZoom: number
   scrollZoom: number
+  comicsPerPage: number
 }
 
 export interface ReadingProgress {
@@ -106,6 +107,7 @@ export interface ElectronAPI {
   updateSettings: (patch: Partial<Settings>) => Promise<Settings>
   getProgress: () => Promise<ProgressMap>
   saveProgress: (folderPath: string, progress: ReadingProgress) => Promise<void>
+  resetProgress: () => Promise<void>
   openFolder: (folderPath: string) => Promise<void>
   revealInFolder: (filePath: string) => Promise<void>
 }

@@ -378,6 +378,12 @@ export default function App() {
     [saveZoom]
   )
 
+  const resetProgress = useCallback(async (): Promise<void> => {
+    await api.resetProgress()
+    setProgress({})
+    setNotice('已重置所有漫画的阅读进度')
+  }, [])
+
   if (!ready) {
     return (
       <div className="boot-screen">
@@ -423,6 +429,7 @@ export default function App() {
           settings={settings}
           onClose={() => setSettingsOpen(false)}
           onApply={applySettings}
+          onResetProgress={resetProgress}
         />
       )}
 

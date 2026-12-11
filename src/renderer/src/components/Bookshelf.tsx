@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type {
   ComicSummary,
   LibraryShelf,
@@ -75,6 +75,8 @@ export function Bookshelf({
   const [contextMenu, setContextMenu] = useState<ShelfContextMenu | null>(null)
   const [dialog, setDialog] = useState<ShelfDialogState | null>(null)
   const [dragActive, setDragActive] = useState(false)
+  const [page, setPage] = useState(1)
+  const shelfScrollRef = useRef<HTMLDivElement>(null)
 
   const shelves = settings?.shelves ?? []
   const singles = settings?.singleComics ?? []
@@ -248,6 +250,30 @@ export function Bookshelf({
     }
   }, [currentComics, progress, query, sort])
 
+  const pageSize = Math.max(1, settings?.comicsPerPage ?? 24)
+  const listPageCount = Math.max(1, Math.ceil(filteredComics.length / pageSize))
+  const currentPage = Math.min(page, listPageCount)
+  const pagedComics = useMemo(
+    () =>
+      filteredComics.slice(
+        (currentPage - 1) * pageSize,
+        currentPage * pageSize
+      ),
+    [currentPage, filteredComics, pageSize]
+  )
+
+  useEffect(() => {
+    setPage(1)
+  }, [selection, query, sort, pageSize])
+
+  const changePage = (next: number): void => {
+    const value = Math.min(Math.max(1, next), listPageCount)
+    setPage(value)
+    requestAnimationFrame(() => {
+      shelfScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
+    })
+  }
+
   const select = (next: Selection): void => {
     setSelection(next)
     setQuery('')
@@ -283,9 +309,18 @@ export function Bookshelf({
     if (selection === 'singles') {
       return (
         <>
+          {listPageCount > 1 && (
+            <PaginationBar
+              page={currentPage}
+              totalPages={listPageCount}
+              onChange={changePage}
+            />
+          )}
           <div className="comic-grid">
-            <AddComicCard onClick={onAddSingleComic} busy={importingSingles} />
-            {filteredComics.map((comic) => (
+            {currentPage === 1 && (
+              <AddComicCard onClick={onAddSingleComic} busy={importingSingles} />
+            )}
+            {pagedComics.map((comic) => (
               <ComicCard
                 key={comic.folderPath}
                 comic={comic}
@@ -296,6 +331,13 @@ export function Bookshelf({
               />
             ))}
           </div>
+          {listPageCount > 1 && (
+            <PaginationBar
+              page={currentPage}
+              totalPages={listPageCount}
+              onChange={changePage}
+            />
+          )}
           {filteredComics.length === 0 && query && (
             <p className="grid-empty-note">没有找到包含“{query}”的漫画。</p>
           )}
@@ -352,17 +394,33 @@ export function Bookshelf({
     }
 
     return (
-      <div className="comic-grid">
-        {filteredComics.map((comic) => (
-          <ComicCard
-            key={comic.folderPath}
-            comic={comic}
-            progress={progress[comic.folderPath]}
-            opening={openingPath === comic.folderPath}
-            onOpen={onOpenComic}
+      <>
+        {listPageCount > 1 && (
+          <PaginationBar
+            page={currentPage}
+            totalPages={listPageCount}
+            onChange={changePage}
           />
-        ))}
-      </div>
+        )}
+        <div className="comic-grid">
+          {pagedComics.map((comic) => (
+            <ComicCard
+              key={comic.folderPath}
+              comic={comic}
+              progress={progress[comic.folderPath]}
+              opening={openingPath === comic.folderPath}
+              onOpen={onOpenComic}
+            />
+          ))}
+        </div>
+        {listPageCount > 1 && (
+          <PaginationBar
+            page={currentPage}
+            totalPages={listPageCount}
+            onChange={changePage}
+          />
+        )}
+      </>
     )
   }
 
@@ -516,7 +574,7 @@ export function Bookshelf({
                 </div>
               </div>
             )}
-            <div className="shelf-scroll">
+            <div className="shelf-scroll" ref={shelfScrollRef}>
               <div className="shelf-content">
                 {continueItem && (
                   <ContinueRow
@@ -636,6 +694,40 @@ export function Bookshelf({
           }}
         />
       )}
+    </div>
+  )
+}
+
+function PaginationBar({
+  page,
+  totalPages,
+  onChange
+}: {
+  page: number
+  totalPages: number
+  onChange: (page: number) => void
+}) {
+  return (
+    <div className="pagination">
+      <button
+        className="ghost-button"
+        onClick={() => onChange(page - 1)}
+        disabled={page <= 1}
+        type="button"
+      >
+        上一页
+      </button>
+      <span className="pagination-info">
+        第 {page} / {totalPages} 页
+      </span>
+      <button
+        className="ghost-button"
+        onClick={() => onChange(page + 1)}
+        disabled={page >= totalPages}
+        type="button"
+      >
+        下一页
+      </button>
     </div>
   )
 }
