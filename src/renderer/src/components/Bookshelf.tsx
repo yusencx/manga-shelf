@@ -23,6 +23,7 @@ interface BookshelfProps {
   importingSingles: boolean
   onOpenComic: (comic: ComicSummary, queue: ComicSummary[]) => void
   onAddShelf: () => void
+  onAddShelves: (folders: string[]) => void
   onAddSingleComic: () => void
   onImportSingleComics: (folders: string[]) => void
   onRemoveSingleComic: (comic: ComicSummary) => void
@@ -61,6 +62,7 @@ export function Bookshelf({
   importingSingles,
   onOpenComic,
   onAddShelf,
+  onAddShelves,
   onAddSingleComic,
   onImportSingleComics,
   onRemoveSingleComic,
@@ -75,6 +77,7 @@ export function Bookshelf({
   const [contextMenu, setContextMenu] = useState<ShelfContextMenu | null>(null)
   const [dialog, setDialog] = useState<ShelfDialogState | null>(null)
   const [dragActive, setDragActive] = useState(false)
+  const [shelfDragActive, setShelfDragActive] = useState(false)
   const [page, setPage] = useState(1)
   const shelfScrollRef = useRef<HTMLDivElement>(null)
 
@@ -184,6 +187,36 @@ export function Bookshelf({
       }
     }
     if (paths.length > 0) onImportSingleComics(paths)
+  }
+
+  const handleShelfDragOver = (event: React.DragEvent<HTMLElement>): void => {
+    if (!Array.from(event.dataTransfer.types).includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    setShelfDragActive(true)
+  }
+
+  const handleShelfDragLeave = (event: React.DragEvent<HTMLElement>): void => {
+    const next = event.relatedTarget as Node | null
+    if (next && event.currentTarget.contains(next)) return
+    setShelfDragActive(false)
+  }
+
+  const handleShelfDrop = (event: React.DragEvent<HTMLElement>): void => {
+    event.preventDefault()
+    event.stopPropagation()
+    setShelfDragActive(false)
+
+    const paths: string[] = []
+    for (const file of Array.from(event.dataTransfer.files)) {
+      try {
+        const path = api.getPathForFile(file)
+        if (path) paths.push(path)
+      } catch {
+        // 忽略不是磁盘文件夹的拖入项
+      }
+    }
+    if (paths.length > 0) onAddShelves(paths)
   }
 
   const allComics = useMemo(() => {
@@ -494,7 +527,18 @@ export function Bookshelf({
         </main>
       ) : (
         <div className="library-layout">
-          <aside className="shelf-sidebar">
+          <aside
+            className={`shelf-sidebar ${shelfDragActive ? 'is-drop-target' : ''}`}
+            onDragOver={handleShelfDragOver}
+            onDragLeave={handleShelfDragLeave}
+            onDrop={handleShelfDrop}
+          >
+            {shelfDragActive && (
+              <div className="shelf-drop-hint">
+                <Icon name="folder" size={16} />
+                <span>松开添加为书架</span>
+              </div>
+            )}
             <nav className="shelf-nav">
               <button
                 className={`shelf-nav-item ${selection === 'all' ? 'active' : ''}`}

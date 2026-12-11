@@ -92,43 +92,57 @@ export default function App() {
     return () => window.clearTimeout(timer)
   }, [notice])
 
+  const addShelfPaths = useCallback(
+    async (roots: string[]): Promise<void> => {
+      const candidates = roots.filter((root) => typeof root === 'string' && root.trim())
+      if (candidates.length === 0) return
+
+      try {
+        const current = settings?.shelves ?? []
+        const existing = new Set(current.map((shelf) => shelf.rootPath.toLowerCase()))
+        const seen = new Set<string>()
+        const added: LibraryShelf[] = []
+
+        for (const root of candidates) {
+          const key = root.toLowerCase()
+          if (existing.has(key) || seen.has(key)) continue
+          seen.add(key)
+          added.push({ id: root, name: folderName(root), rootPath: root })
+        }
+
+        if (added.length === 0) {
+          setNotice('这些书架已经添加')
+          return
+        }
+
+        const next = await api.updateSettings({
+          shelves: [...current, ...added]
+        })
+        setSettings(next)
+        setScan(null)
+        await scanCurrentLibrary()
+
+        const skipped = candidates.length - added.length
+        setNotice(
+          skipped > 0
+            ? `已添加 ${added.length} 个书架，跳过 ${skipped} 个已存在的`
+            : `已添加 ${added.length} 个书架`
+        )
+      } catch (error) {
+        setNotice(errorMessage(error))
+      }
+    },
+    [scanCurrentLibrary, settings?.shelves]
+  )
+
   const addShelf = useCallback(async (): Promise<void> => {
     try {
       const roots = await api.pickShelfFolders()
-      if (roots.length === 0) return
-
-      const current = settings?.shelves ?? []
-      const existing = new Set(current.map((shelf) => shelf.rootPath.toLowerCase()))
-      const seen = new Set<string>()
-      const added: LibraryShelf[] = []
-
-      for (const root of roots) {
-        const key = root.toLowerCase()
-        if (existing.has(key) || seen.has(key)) continue
-        seen.add(key)
-        added.push({ id: root, name: folderName(root), rootPath: root })
-      }
-
-      if (added.length === 0) {
-        setNotice('这些书架已经添加')
-        return
-      }
-
-      const next = await api.updateSettings({
-        shelves: [...current, ...added]
-      })
-      setSettings(next)
-      setScan(null)
-      await scanCurrentLibrary()
-
-      const skipped = roots.length - added.length
-      if (skipped > 0) {
-        setNotice(`已添加 ${added.length} 个书架，跳过 ${skipped} 个已存在的`)
-      }
+      await addShelfPaths(roots)
     } catch (error) {
       setNotice(errorMessage(error))
     }
-  }, [scanCurrentLibrary, settings?.shelves])
+  }, [addShelfPaths])
 
   const importSingleComics = useCallback(
     async (folders: string[]): Promise<void> => {
@@ -448,6 +462,7 @@ export default function App() {
         openingPath={openingPath}
         onOpenComic={(comic, queue) => void openComic(comic, queue)}
         onAddShelf={() => void addShelf()}
+        onAddShelves={(folders) => void addShelfPaths(folders)}
         onAddSingleComic={() => void addSingleComic()}
         onImportSingleComics={(folders) => void importSingleComics(folders)}
         importingSingles={importingSingles}
