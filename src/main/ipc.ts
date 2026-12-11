@@ -228,7 +228,7 @@ export function registerIpcHandlers(
       force: forceInput === true
     })
     await writeScanCache(stores.scanCachePath, {
-      version: 1,
+      version: 2,
       libraryKey: key,
       scannedAt: output.result.scannedAt,
       scan: output.result,

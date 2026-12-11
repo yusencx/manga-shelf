@@ -1,4 +1,4 @@
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   IMAGE_EXTENSIONS,
@@ -103,6 +103,13 @@ async function mapLimit<T, R>(
 
 async function readComicDetail(folderPath: string): Promise<ComicDetail | null> {
   const entries = await readdir(folderPath, { withFileTypes: true })
+  const metadataEntry = entries.find(
+    (entry) => entry.isFile() && entry.name.toLowerCase() === 'metadata.json'
+  )
+  const metadataTitle = metadataEntry
+    ? await readMetadataTitle(folderPath, metadataEntry.name)
+    : null
+  const title = metadataTitle ?? basename(folderPath)
   const imageNames = entries
     .filter((entry) => entry.isFile() && !entry.name.startsWith('.') && isImageFile(entry.name))
     .map((entry) => entry.name)
@@ -124,7 +131,7 @@ async function readComicDetail(folderPath: string): Promise<ComicDetail | null> 
   const summary: ComicSummary = {
     id: folderPath,
     folderPath,
-    title: basename(folderPath),
+    title,
     coverPath: pages[0].path,
     pageCount: pages.length,
     updatedAt: pages.reduce((latest, page) => Math.max(latest, page.modifiedAt), 0),
@@ -132,6 +139,22 @@ async function readComicDetail(folderPath: string): Promise<ComicDetail | null> 
   }
 
   return { summary, pages }
+}
+
+async function readMetadataTitle(
+  folderPath: string,
+  metadataName: string
+): Promise<string | null> {
+  const metadataPath = join(folderPath, metadataName)
+  try {
+    const raw = await readFile(metadataPath, 'utf8')
+    const parsed = JSON.parse(raw.replace(/^\uFEFF/, '')) as Record<string, unknown>
+    const value = parsed['漫画名']
+    return typeof value === 'string' && value.trim() ? value.trim() : null
+  } catch (error) {
+    console.warn(`[scanner] 读取 metadata 失败: ${metadataPath}`, error)
+    return null
+  }
 }
 
 async function readComicDetailCached(

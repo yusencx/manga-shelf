@@ -4,7 +4,7 @@ import type { ScanResult, Settings } from '@shared/types'
 import type { CachedComicDetail } from './scanner'
 
 export interface ScanCache {
-  version: 1
+  version: 2
   libraryKey: string
   scannedAt: number
   scan: ScanResult
@@ -26,7 +26,7 @@ export async function readScanCache(
     const raw = await readFile(filePath, 'utf8')
     const parsed = JSON.parse(raw) as Partial<ScanCache>
     if (
-      parsed.version !== 1 ||
+      parsed.version !== 2 ||
       parsed.libraryKey !== key ||
       !parsed.scan ||
       !parsed.comics ||
