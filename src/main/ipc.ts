@@ -160,18 +160,18 @@ export function registerIpcHandlers(
   stores: Stores,
   getWindow: () => BrowserWindow | null
 ): void {
-  ipcMain.handle('library:pick', async () => {
+  ipcMain.handle('library:pickShelves', async () => {
     const window = getWindow()
     const options: OpenDialogOptions = {
-      title: '选择文件夹',
-      buttonLabel: '选择',
+      title: '选择书架文件夹（可多选）',
+      buttonLabel: '添加',
       defaultPath: stores.settings.get().shelves[0]?.rootPath ?? undefined,
-      properties: ['openDirectory']
+      properties: ['openDirectory', 'multiSelections']
     }
     const result = window
       ? await dialog.showOpenDialog(window, options)
       : await dialog.showOpenDialog(options)
-    return result.canceled ? null : (result.filePaths[0] ?? null)
+    return result.canceled ? [] : result.filePaths
   })
 
   ipcMain.handle('library:pickMany', async () => {

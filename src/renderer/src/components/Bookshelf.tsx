@@ -442,7 +442,7 @@ export function Bookshelf({
                 <button
                   className="shelf-add-button"
                   onClick={onAddShelf}
-                  title="添加书架文件夹"
+                  title="添加书架文件夹（可多选）"
                   aria-label="添加书架文件夹"
                   type="button"
                 >
@@ -497,7 +497,7 @@ export function Bookshelf({
 
             <button className="shelf-manage" onClick={onOpenSettings} type="button">
               <Icon name="settings" size={13} />
-              管理书架
+              阅读设置
             </button>
           </aside>
 
@@ -702,7 +702,7 @@ function WelcomePanel({ onAddShelf }: { onAddShelf: () => void }) {
         <Icon name="folder" size={14} />
         添加书架
       </button>
-      <p className="empty-note">单本漫画可在设置中添加</p>
+      <p className="empty-note">单本漫画可在主界面添加</p>
     </section>
   )
 }

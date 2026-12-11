@@ -92,21 +92,37 @@ export default function App() {
 
   const addShelf = useCallback(async (): Promise<void> => {
     try {
-      const root = await api.pickLibraryFolder()
-      if (!root) return
+      const roots = await api.pickShelfFolders()
+      if (roots.length === 0) return
+
       const current = settings?.shelves ?? []
-      if (current.some((shelf) => shelf.rootPath.toLowerCase() === root.toLowerCase())) {
+      const existing = new Set(current.map((shelf) => shelf.rootPath.toLowerCase()))
+      const seen = new Set<string>()
+      const added: LibraryShelf[] = []
+
+      for (const root of roots) {
+        const key = root.toLowerCase()
+        if (existing.has(key) || seen.has(key)) continue
+        seen.add(key)
+        added.push({ id: root, name: folderName(root), rootPath: root })
+      }
+
+      if (added.length === 0) {
+        setNotice('这些书架已经添加')
         return
       }
+
       const next = await api.updateSettings({
-        shelves: [
-          ...current,
-          { id: root, name: folderName(root), rootPath: root }
-        ]
+        shelves: [...current, ...added]
       })
       setSettings(next)
       setScan(null)
       await scanCurrentLibrary()
+
+      const skipped = roots.length - added.length
+      if (skipped > 0) {
+        setNotice(`已添加 ${added.length} 个书架，跳过 ${skipped} 个已存在的`)
+      }
     } catch (error) {
       setNotice(errorMessage(error))
     }

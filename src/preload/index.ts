@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ElectronAPI, ReadingProgress, Settings } from '@shared/types'
 
 const api: ElectronAPI = {
-  pickLibraryFolder: () => ipcRenderer.invoke('library:pick'),
+  pickShelfFolders: () => ipcRenderer.invoke('library:pickShelves'),
   pickLibraryFolders: () => ipcRenderer.invoke('library:pickMany'),
   scanLibrary: () => ipcRenderer.invoke('library:scan'),
   inspectComic: (folderPath: string) => ipcRenderer.invoke('library:inspectComic', folderPath),
