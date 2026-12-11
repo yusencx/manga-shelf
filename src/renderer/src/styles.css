@@ -2086,6 +2086,62 @@ input.zoom-slider[type="range"]::-webkit-slider-thumb {
   color: var(--muted);
 }
 
+.pagination-jump {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  cursor: text;
+}
+
+.pagination-jump:hover {
+  color: var(--text);
+}
+
+.pagination-edit {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.pagination-input {
+  width: 56px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  text-align: center;
+}
+
+.pagination-input:focus {
+  border-color: var(--muted);
+  outline: none;
+}
+
+.pagination-page {
+  min-width: 28px;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 12px;
+  transition:
+    color 0.12s ease,
+    border-color 0.12s ease;
+}
+
+.pagination-page:hover {
+  border-color: var(--muted);
+  color: var(--text);
+}
+
 @media (max-width: 900px) {
   .library-chip {
     display: none;

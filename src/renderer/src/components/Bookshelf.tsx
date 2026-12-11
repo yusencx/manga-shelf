@@ -778,6 +778,56 @@ function PaginationBar({
   totalPages: number
   onChange: (page: number) => void
 }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(String(page))
+  const inputRef = useRef<HTMLInputElement>(null)
+  const cancelledRef = useRef(false)
+
+  useEffect(() => {
+    if (!editing) return
+    const input = inputRef.current
+    input?.focus()
+    input?.select()
+  }, [editing])
+
+  const beginEditing = (): void => {
+    setDraft(String(page))
+    cancelledRef.current = false
+    setEditing(true)
+  }
+
+  const commit = (): void => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false
+      return
+    }
+    const parsed = Number(draft)
+    if (Number.isFinite(parsed) && draft.trim()) {
+      onChange(Math.min(totalPages, Math.max(1, Math.round(parsed))))
+    }
+    setEditing(false)
+  }
+
+  const cancel = (): void => {
+    cancelledRef.current = true
+    setEditing(false)
+  }
+
+  const previousCount = Math.min(2, Math.max(0, page - 1))
+  const followingCount = Math.max(0, 7 - previousCount)
+  const previousPages = Array.from(
+    { length: previousCount },
+    (_, index) => page - previousCount + index
+  )
+  const followingPages: number[] = []
+  for (
+    let next = page + 1;
+    next <= totalPages && followingPages.length < followingCount;
+    next += 1
+  ) {
+    followingPages.push(next)
+  }
+
   return (
     <div className="pagination">
       <button
@@ -788,9 +838,62 @@ function PaginationBar({
       >
         上一页
       </button>
-      <span className="pagination-info">
-        第 {page} / {totalPages} 页
-      </span>
+      {previousPages.map((value) => (
+        <button
+          key={value}
+          className="pagination-page"
+          onClick={() => onChange(value)}
+          type="button"
+        >
+          {value}
+        </button>
+      ))}
+      {editing ? (
+        <span className="pagination-edit">
+          <span>第</span>
+          <input
+            ref={inputRef}
+            className="pagination-input"
+            type="number"
+            min={1}
+            max={totalPages}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commit()
+              }
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                cancel()
+              }
+            }}
+            aria-label="输入页码"
+          />
+          <span>/ {totalPages} 页</span>
+        </span>
+      ) : (
+        <button
+          className="pagination-info pagination-jump"
+          onClick={beginEditing}
+          title="点击输入页码"
+          type="button"
+        >
+          第 {page} / {totalPages} 页
+        </button>
+      )}
+      {followingPages.map((value) => (
+        <button
+          key={value}
+          className="pagination-page"
+          onClick={() => onChange(value)}
+          type="button"
+        >
+          {value}
+        </button>
+      ))}
       <button
         className="ghost-button"
         onClick={() => onChange(page + 1)}
