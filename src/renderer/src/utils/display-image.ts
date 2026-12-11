@@ -17,6 +17,116 @@ const pending = new Map<string, Promise<string>>()
 const resolved = new Map<string, string>()
 const sizes = new Map<string, ImageSize>()
 
+const COVER_DB_NAME = 'manga-shelf-covers'
+const COVER_DB_VERSION = 1
+const COVER_STORE = 'covers'
+const COVER_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000
+
+interface StoredCover {
+  blob: Blob
+  width: number
+  height: number
+  savedAt: number
+}
+
+let coverDbPromise: Promise<IDBDatabase | null> | null = null
+
+function openCoverDb(): Promise<IDBDatabase | null> {
+  if (coverDbPromise) return coverDbPromise
+
+  coverDbPromise = new Promise((resolve) => {
+    if (typeof indexedDB === 'undefined') {
+      resolve(null)
+      return
+    }
+
+    const request = indexedDB.open(COVER_DB_NAME, COVER_DB_VERSION)
+    request.onupgradeneeded = () => {
+      const db = request.result
+      if (!db.objectStoreNames.contains(COVER_STORE)) {
+        db.createObjectStore(COVER_STORE)
+      }
+    }
+    request.onsuccess = () => {
+      const db = request.result
+      void pruneCovers(db)
+      resolve(db)
+    }
+    request.onerror = () => resolve(null)
+    request.onblocked = () => resolve(null)
+  })
+
+  return coverDbPromise
+}
+
+function pruneCovers(db: IDBDatabase): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(COVER_STORE, 'readwrite')
+      const store = tx.objectStore(COVER_STORE)
+      const cursorRequest = store.openCursor()
+      const cutoff = Date.now() - COVER_MAX_AGE_MS
+
+      cursorRequest.onsuccess = () => {
+        const cursor = cursorRequest.result
+        if (!cursor) return
+        const value = cursor.value as StoredCover
+        if (typeof value?.savedAt === 'number' && value.savedAt < cutoff) {
+          cursor.delete()
+        }
+        cursor.continue()
+      }
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => resolve()
+    } catch {
+      resolve()
+    }
+  })
+}
+
+function readStoredCover(key: string): Promise<StoredCover | null> {
+  return openCoverDb().then(
+    (db) =>
+      new Promise((resolve) => {
+        if (!db) {
+          resolve(null)
+          return
+        }
+        try {
+          const tx = db.transaction(COVER_STORE, 'readonly')
+          const request = tx.objectStore(COVER_STORE).get(key)
+          request.onsuccess = () => {
+            const value = request.result as StoredCover | undefined
+            resolve(value && value.blob instanceof Blob ? value : null)
+          }
+          request.onerror = () => resolve(null)
+        } catch {
+          resolve(null)
+        }
+      })
+  )
+}
+
+function writeStoredCover(key: string, value: StoredCover): Promise<void> {
+  return openCoverDb().then(
+    (db) =>
+      new Promise((resolve) => {
+        if (!db) {
+          resolve()
+          return
+        }
+        try {
+          const tx = db.transaction(COVER_STORE, 'readwrite')
+          tx.objectStore(COVER_STORE).put(value, key)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => resolve()
+        } catch {
+          resolve()
+        }
+      })
+  )
+}
+
 function keyOf(source: ImageSource, maxWidth: number): string {
   return `${maxWidth}|${source.path}|${source.version}`
 }
@@ -70,17 +180,39 @@ export function getDisplayImageUrl(source: ImageSource, maxWidth: number): Promi
   const inFlight = pending.get(key)
   if (inFlight) return inFlight
 
-  const task = loadDisplayImage(source, maxWidth)
-    .then((loaded) => {
-      if (loaded.size) sizes.set(key, loaded.size)
-      resolved.set(key, loaded.url)
-      pending.delete(key)
-      return loaded.url
-    })
-    .catch((error) => {
-      pending.delete(key)
-      throw error
-    })
+  const task = (async () => {
+    if (maxWidth === COVER_IMAGE_WIDTH) {
+      const stored = await readStoredCover(key)
+      if (stored) {
+        const url = URL.createObjectURL(stored.blob)
+        if (stored.width > 0 && stored.height > 0) {
+          sizes.set(key, { width: stored.width, height: stored.height })
+        }
+        resolved.set(key, url)
+        pending.delete(key)
+        return url
+      }
+    }
+
+    const loaded = await loadDisplayImage(source, maxWidth)
+    if (loaded.size) sizes.set(key, loaded.size)
+    resolved.set(key, loaded.url)
+    pending.delete(key)
+
+    if (maxWidth === COVER_IMAGE_WIDTH && loaded.blob && loaded.size) {
+      void writeStoredCover(key, {
+        blob: loaded.blob,
+        width: loaded.size.width,
+        height: loaded.size.height,
+        savedAt: Date.now()
+      })
+    }
+
+    return loaded.url
+  })().catch((error) => {
+    pending.delete(key)
+    throw error
+  })
 
   pending.set(key, task)
   return task
@@ -89,6 +221,7 @@ export function getDisplayImageUrl(source: ImageSource, maxWidth: number): Promi
 interface LoadedDisplayImage {
   url: string
   size?: ImageSize
+  blob?: Blob
 }
 
 /**
@@ -134,7 +267,7 @@ async function loadDisplayImage(
       )
     })
 
-    return { url: URL.createObjectURL(output), size }
+    return { url: URL.createObjectURL(output), size, blob: output }
   } finally {
     bitmap.close()
   }

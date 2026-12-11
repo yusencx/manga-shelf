@@ -27,6 +27,27 @@ const collator = new Intl.Collator('zh-Hans-CN', {
 
 const detailCache = new Map<string, ComicDetail>()
 
+export interface CachedComicDetail {
+  dirMtimeMs: number
+  detail: ComicDetail
+}
+
+export interface ScanOptions {
+  previous?: Record<string, CachedComicDetail>
+  force?: boolean
+}
+
+export interface ScanOutput {
+  result: ScanResult
+  comics: Record<string, CachedComicDetail>
+}
+
+export function seedDetailCache(comics: Record<string, CachedComicDetail>): void {
+  for (const cached of Object.values(comics)) {
+    detailCache.set(cached.detail.summary.folderPath, cached.detail)
+  }
+}
+
 interface ScanCounters {
   skippedFolders: number
   failedFolders: number
@@ -113,6 +134,24 @@ async function readComicDetail(folderPath: string): Promise<ComicDetail | null> 
   return { summary, pages }
 }
 
+async function readComicDetailCached(
+  folderPath: string,
+  previous?: CachedComicDetail,
+  force = false
+): Promise<CachedComicDetail | null> {
+  const info = await stat(folderPath).catch(() => null)
+  if (!info?.isDirectory()) return null
+
+  if (!force && previous && Math.abs(previous.dirMtimeMs - info.mtimeMs) < 1) {
+    detailCache.set(previous.detail.summary.folderPath, previous.detail)
+    return previous
+  }
+
+  const detail = await readComicDetail(folderPath)
+  if (!detail) return null
+  return { dirMtimeMs: info.mtimeMs, detail }
+}
+
 const MAX_SCAN_DEPTH = 16
 
 interface DirectoryTask {
@@ -122,7 +161,9 @@ interface DirectoryTask {
 
 async function collectShelfComics(
   rootPath: string,
-  counters: ScanCounters
+  counters: ScanCounters,
+  options: ScanOptions,
+  collected: Map<string, CachedComicDetail>
 ): Promise<ComicSummary[]> {
   const comics = new Map<string, ComicSummary>()
   let frontier: DirectoryTask[] = [{ path: rootPath, depth: 0 }]
@@ -156,13 +197,17 @@ async function collectShelfComics(
       // 一旦某个文件夹包含图片，就把它当成漫画，不再继续向下扫描，避免把漫画内部子目录拆成多本。
       if (imageFiles.length > 0 && task.depth > 0) {
         try {
-          const detail = await readComicDetail(task.path)
-          if (!detail) {
+          const stamped = await readComicDetailCached(
+            task.path,
+            options.previous?.[task.path],
+            options.force
+          )
+          if (!stamped) {
             counters.skippedFolders += 1
             return { summaries: [] as ComicSummary[], dirs: [] as DirectoryTask[] }
           }
-          detailCache.set(detail.summary.folderPath, detail)
-          return { summaries: [detail.summary], dirs: [] as DirectoryTask[] }
+          collected.set(stamped.detail.summary.folderPath, stamped)
+          return { summaries: [stamped.detail.summary], dirs: [] as DirectoryTask[] }
         } catch (error) {
           counters.failedFolders += 1
           console.warn(`[scanner] 跳过无法读取的漫画: ${task.path}`, error)
@@ -200,7 +245,12 @@ async function collectShelfComics(
   return Array.from(comics.values())
 }
 
-async function scanShelf(shelf: LibraryShelf, counters: ScanCounters): Promise<ShelfScan> {
+async function scanShelf(
+  shelf: LibraryShelf,
+  counters: ScanCounters,
+  options: ScanOptions,
+  collected: Map<string, CachedComicDetail>
+): Promise<ShelfScan> {
   const info = await stat(shelf.rootPath).catch(() => null)
   if (!info?.isDirectory()) {
     return { shelf, comics: [], unavailable: true }
@@ -211,28 +261,39 @@ async function scanShelf(shelf: LibraryShelf, counters: ScanCounters): Promise<S
     return { shelf, comics: [], unavailable: true }
   }
 
-  const comics = await collectShelfComics(shelf.rootPath, counters)
+  const comics = await collectShelfComics(shelf.rootPath, counters, options, collected)
   comics.sort((a, b) => collator.compare(a.title, b.title))
 
   return { shelf, comics, unavailable: false }
 }
 
-export async function scanLibrary(settings: Settings): Promise<ScanResult> {
+export async function scanLibrary(
+  settings: Settings,
+  options: ScanOptions = {}
+): Promise<ScanOutput> {
   detailCache.clear()
+  const collected = new Map<string, CachedComicDetail>()
   const counters: ScanCounters = { skippedFolders: 0, failedFolders: 0 }
   const unavailableSingles: string[] = []
 
   const [shelves, singleSummaries] = await Promise.all([
-    mapLimit(settings.shelves, 4, (shelf) => scanShelf(shelf, counters)),
+    mapLimit(settings.shelves, 4, (shelf) =>
+      scanShelf(shelf, counters, options, collected)
+    ),
     mapLimit(settings.singleComics, 8, async (comicPath) => {
+      const resolved = resolve(comicPath)
       try {
-        const detail = await readComicDetail(comicPath)
-        if (!detail) {
+        const stamped = await readComicDetailCached(
+          resolved,
+          options.previous?.[resolved],
+          options.force
+        )
+        if (!stamped) {
           unavailableSingles.push(comicPath)
           return null
         }
-        detailCache.set(detail.summary.folderPath, detail)
-        return detail.summary
+        collected.set(stamped.detail.summary.folderPath, stamped)
+        return stamped.detail.summary
       } catch (error) {
         unavailableSingles.push(comicPath)
         console.warn(`[scanner] 无法读取单本漫画: ${comicPath}`, error)
@@ -246,12 +307,15 @@ export async function scanLibrary(settings: Settings): Promise<ScanResult> {
     .sort((a, b) => collator.compare(a.title, b.title))
 
   return {
-    shelves,
-    singles,
-    unavailableSingles,
-    scannedAt: Date.now(),
-    skippedFolders: counters.skippedFolders,
-    failedFolders: counters.failedFolders
+    result: {
+      shelves,
+      singles,
+      unavailableSingles,
+      scannedAt: Date.now(),
+      skippedFolders: counters.skippedFolders,
+      failedFolders: counters.failedFolders
+    },
+    comics: Object.fromEntries(collected)
   }
 }
 

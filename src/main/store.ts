@@ -83,6 +83,7 @@ export class JsonFile<T extends object> {
 export interface Stores {
   settings: JsonFile<Settings>
   progress: JsonFile<ProgressMap>
+  scanCachePath: string
 }
 
 export async function createStores(): Promise<Stores> {
@@ -151,5 +152,5 @@ export async function createStores(): Promise<Stores> {
     })
   }
 
-  return { settings, progress }
+  return { settings, progress, scanCachePath: join(dataDir, 'scan-cache.json') }
 }

@@ -44,10 +44,10 @@ export default function App() {
   const [importingSingles, setImportingSingles] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
-  const scanCurrentLibrary = useCallback(async (): Promise<void> => {
+  const scanCurrentLibrary = useCallback(async (force = false): Promise<void> => {
     setScanning(true)
     try {
-      const result = await api.scanLibrary()
+      const result = await api.scanLibrary(force)
       setScan(result)
     } catch (error) {
       setScan(null)
@@ -61,13 +61,15 @@ export default function App() {
     let cancelled = false
     void (async () => {
       try {
-        const [loadedSettings, loadedProgress] = await Promise.all([
+        const [loadedSettings, loadedProgress, cachedScan] = await Promise.all([
           api.getSettings(),
-          api.getProgress()
+          api.getProgress(),
+          api.getCachedScan()
         ])
         if (cancelled) return
         setSettings(loadedSettings)
         setProgress(loadedProgress)
+        if (cachedScan) setScan(cachedScan)
         setReady(true)
         if (
           loadedSettings.shelves.length > 0 ||
@@ -320,7 +322,7 @@ export default function App() {
     if ((settings?.shelves.length ?? 0) === 0 && (settings?.singleComics.length ?? 0) === 0) {
       return
     }
-    await scanCurrentLibrary()
+    await scanCurrentLibrary(true)
   }, [scanCurrentLibrary, settings?.shelves.length, settings?.singleComics.length])
 
   const openComic = useCallback(

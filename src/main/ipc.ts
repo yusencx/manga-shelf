@@ -18,8 +18,10 @@ import {
   inspectComic,
   inspectComics,
   isPathInsideAny,
-  scanLibrary
+  scanLibrary,
+  seedDetailCache
 } from './scanner'
+import { libraryCacheKey, readScanCache, writeScanCache } from './scan-cache'
 import type { Stores } from './store'
 
 const READING_MODES: readonly ReadingMode[] = ['paged', 'scroll']
@@ -209,8 +211,32 @@ export function registerIpcHandlers(
     return inspectComics(folderPaths, { recursive: true })
   })
 
-  ipcMain.handle('library:scan', async () => {
-    return scanLibrary(stores.settings.get())
+  ipcMain.handle('library:cachedScan', async () => {
+    const key = libraryCacheKey(stores.settings.get())
+    const cache = await readScanCache(stores.scanCachePath, key)
+    if (!cache) return null
+    seedDetailCache(cache.comics)
+    return cache.scan
+  })
+
+  ipcMain.handle('library:scan', async (_event, forceInput: unknown) => {
+    const settings = stores.settings.get()
+    const key = libraryCacheKey(settings)
+    const cache = await readScanCache(stores.scanCachePath, key)
+    const output = await scanLibrary(settings, {
+      previous: cache?.comics,
+      force: forceInput === true
+    })
+    await writeScanCache(stores.scanCachePath, {
+      version: 1,
+      libraryKey: key,
+      scannedAt: output.result.scannedAt,
+      scan: output.result,
+      comics: output.comics
+    }).catch((error) => {
+      console.warn('[scan-cache] 写入失败', error)
+    })
+    return output.result
   })
 
   ipcMain.handle('library:inspectComic', async (_event, folderPathInput: unknown) => {

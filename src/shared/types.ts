@@ -98,7 +98,8 @@ export type ProgressMap = Record<string, ReadingProgress>
 export interface ElectronAPI {
   pickShelfFolders: () => Promise<string[]>
   pickLibraryFolders: () => Promise<string[]>
-  scanLibrary: () => Promise<ScanResult>
+  scanLibrary: (force?: boolean) => Promise<ScanResult>
+  getCachedScan: () => Promise<ScanResult | null>
   inspectComic: (folderPath: string) => Promise<ComicSummary>
   inspectComics: (folderPaths: string[]) => Promise<InspectComicsResult>
   getPathForFile: (file: unknown) => string

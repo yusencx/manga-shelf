@@ -4,7 +4,8 @@ import type { ElectronAPI, ReadingProgress, Settings } from '@shared/types'
 const api: ElectronAPI = {
   pickShelfFolders: () => ipcRenderer.invoke('library:pickShelves'),
   pickLibraryFolders: () => ipcRenderer.invoke('library:pickMany'),
-  scanLibrary: () => ipcRenderer.invoke('library:scan'),
+  scanLibrary: (force?: boolean) => ipcRenderer.invoke('library:scan', force === true),
+  getCachedScan: () => ipcRenderer.invoke('library:cachedScan'),
   inspectComic: (folderPath: string) => ipcRenderer.invoke('library:inspectComic', folderPath),
   inspectComics: (folderPaths: string[]) =>
     ipcRenderer.invoke('library:inspectComics', folderPaths),
