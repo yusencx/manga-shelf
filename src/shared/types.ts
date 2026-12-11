@@ -87,6 +87,8 @@ export interface ReadingProgress {
   page: number
   total: number
   ratio: number
+  /** 滚动模式下当前页内的相对位置，0 为页首，1 为页尾。旧进度没有该字段时按 0 处理。 */
+  pageRatio?: number
   updatedAt: number
 }
 

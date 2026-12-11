@@ -147,11 +147,16 @@ function sanitizeProgress(input: unknown): ReadingProgress | null {
   const pageValue = typeof raw.page === 'number' && Number.isFinite(raw.page) ? raw.page : 0
   const ratioValue =
     typeof raw.ratio === 'number' && Number.isFinite(raw.ratio) ? raw.ratio : 0
+  const pageRatioValue =
+    typeof raw.pageRatio === 'number' && Number.isFinite(raw.pageRatio)
+      ? raw.pageRatio
+      : 0
 
   return {
     page: clamp(Math.floor(pageValue), 0, total - 1),
     total,
     ratio: clamp(ratioValue, 0, 1),
+    pageRatio: clamp(pageRatioValue, 0, 1),
     updatedAt: Date.now()
   }
 }

@@ -24,11 +24,11 @@ function pageSource(page: ComicPage): { path: string; version: string } {
 interface ScrollReaderProps {
   pages: ComicPage[]
   initialPage: number
-  initialRatio?: number
+  initialPageRatio?: number
   jumpPage: number
   jumpToken: number
   zoom: number
-  onVisiblePage: (index: number, ratio: number) => void
+  onVisiblePage: (index: number, ratio: number, pageRatio: number) => void
   onToggleUi: () => void
 }
 
@@ -43,7 +43,7 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     {
       pages,
       initialPage,
-      initialRatio,
+      initialPageRatio,
       jumpPage,
       jumpToken,
       zoom,
@@ -60,6 +60,9 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
     const scrollFrameRef = useRef<number | null>(null)
     const restoredRef = useRef(false)
     const zoomAnchorRef = useRef<{ index: number; ratio: number } | null>(null)
+    const anchorActiveRef = useRef(true)
+    const userInteractedRef = useRef(false)
+    const anchorRatioRef = useRef(clamp(initialPageRatio ?? 0, 0, 1))
     const [firstAspect, setFirstAspect] = useState<number | null>(null)
     const [containerWidth, setContainerWidth] = useState(0)
     const [nearPages, setNearPages] = useState<Set<number>>(
@@ -76,7 +79,17 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
         lastReportRef.current = now
         const maxScroll = Math.max(1, container.scrollHeight - container.clientHeight)
         const ratio = clamp(container.scrollTop / maxScroll, 0, 1)
-        onVisiblePage(index, ratio)
+        let pageRatio = 0
+        const element = pageRefs.current[index]
+        if (element && element.offsetHeight > 0) {
+          const centerY = container.scrollTop + container.clientHeight / 2
+          pageRatio = clamp(
+            (centerY - element.offsetTop) / element.offsetHeight,
+            0,
+            1
+          )
+        }
+        onVisiblePage(index, ratio, pageRatio)
       },
       [onVisiblePage]
     )
@@ -191,26 +204,72 @@ export const ScrollReader = forwardRef<ScrollReaderHandle, ScrollReaderProps>(
       return () => observer.disconnect()
     }, [pages])
 
-    useEffect(() => {
-      if (restoredRef.current || firstAspect === null) return
+    useLayoutEffect(() => {
+      if (restoredRef.current) return
       const container = containerRef.current
-      if (!container) return
+      const element = pageRefs.current[initialPage]
+      if (!container || !element) return
       restoredRef.current = true
 
-      const frame = requestAnimationFrame(() => {
-        if (initialRatio !== undefined && initialRatio > 0) {
-          const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
-          container.scrollTop = initialRatio * maxScroll
-        } else if (initialPage > 0) {
-          const element = pageRefs.current[initialPage]
-          if (element) container.scrollTop = Math.max(0, element.offsetTop - 12)
-        }
-        visibleIndexRef.current = initialPage
-        report(initialPage, true)
-      })
+      // 首帧直接定位到保存页，不能再等第一页图片加载完，否则会先闪一下第一页。
+      const pageRatio = clamp(initialPageRatio ?? 0, 0, 1)
+      anchorRatioRef.current = pageRatio
+      const target =
+        pageRatio > 0
+          ? element.offsetTop +
+            element.offsetHeight * pageRatio -
+            container.clientHeight * 0.45
+          : element.offsetTop - 12
+      container.scrollTop = Math.max(0, target)
+      visibleIndexRef.current = initialPage
+      report(initialPage, true)
+    }, [initialPage, initialPageRatio, pages, report])
 
-      return () => cancelAnimationFrame(frame)
-    }, [firstAspect, initialPage, initialRatio, report])
+    // 图片陆续加载会撑高上方页面，初始几秒内把保存页锚回原来的位置，避免内容漂移。
+    useEffect(() => {
+      const container = containerRef.current
+      const content = contentRef.current
+      if (!container || !content) return
+
+      const anchor = (): void => {
+        if (!anchorActiveRef.current || userInteractedRef.current) return
+        const element = pageRefs.current[initialPage]
+        if (!element) return
+        const ratio = anchorRatioRef.current
+        const target =
+          ratio > 0
+            ? element.offsetTop +
+              element.offsetHeight * ratio -
+              container.clientHeight * 0.45
+            : element.offsetTop - 12
+        if (Math.abs(container.scrollTop - target) > 1) {
+          container.scrollTop = Math.max(0, target)
+        }
+      }
+
+      const observer = new ResizeObserver(anchor)
+      observer.observe(content)
+
+      const stop = (): void => {
+        userInteractedRef.current = true
+        anchorActiveRef.current = false
+      }
+      const timer = window.setTimeout(() => {
+        anchorActiveRef.current = false
+      }, 5000)
+
+      window.addEventListener('pointerdown', stop, { capture: true })
+      window.addEventListener('wheel', stop, { passive: true, capture: true })
+      window.addEventListener('keydown', stop, { capture: true })
+
+      return () => {
+        observer.disconnect()
+        window.clearTimeout(timer)
+        window.removeEventListener('pointerdown', stop, { capture: true })
+        window.removeEventListener('wheel', stop, { capture: true })
+        window.removeEventListener('keydown', stop, { capture: true })
+      }
+    }, [initialPage])
 
     useEffect(() => {
       if (jumpToken <= 0) return

@@ -83,9 +83,9 @@ export function Reader({
   const [direction, setDirection] = useState<ReadingDirection>(settings.direction)
   const [fitMode, setFitMode] = useState<FitMode>(settings.fitMode)
   const [page, setPage] = useState(savedPage)
-  const [scrollStart, setScrollStart] = useState<{ page: number; ratio?: number }>({
+  const [scrollStart, setScrollStart] = useState<{ page: number; pageRatio?: number }>({
     page: savedPage,
-    ratio: settings.defaultMode === 'scroll' ? initialProgress?.ratio : undefined
+    pageRatio: settings.defaultMode === 'scroll' ? initialProgress?.pageRatio : undefined
   })
   const [jumpPage, setJumpPage] = useState(savedPage)
   const [jumpToken, setJumpToken] = useState(0)
@@ -102,10 +102,12 @@ export function Reader({
   const wheelZoomAtRef = useRef(0)
   const zoomSaveTimerRef = useRef<number | undefined>(undefined)
   const scrollRatioRef = useRef(initialProgress?.ratio ?? 0)
+  const scrollPageRatioRef = useRef(initialProgress?.pageRatio ?? 0)
   const progressRef = useRef<ReadingProgress>({
     page: savedPage,
     total,
     ratio: initialProgress?.ratio ?? 0,
+    pageRatio: initialProgress?.pageRatio ?? 0,
     updatedAt: Date.now()
   })
 
@@ -151,6 +153,8 @@ export function Reader({
       page,
       total,
       ratio: clamp(ratio, 0, 1),
+      pageRatio:
+        mode === 'scroll' ? clamp(scrollPageRatioRef.current, 0, 1) : 0,
       updatedAt: Date.now()
     }
   }, [mode, page, total])
@@ -182,8 +186,9 @@ export function Reader({
     return () => window.removeEventListener('beforeunload', handleBeforeUnload)
   }, [detail.summary.folderPath])
 
-  const handleVisiblePage = useCallback((index: number, ratio: number): void => {
+  const handleVisiblePage = useCallback((index: number, ratio: number, pageRatio: number): void => {
     scrollRatioRef.current = ratio
+    scrollPageRatioRef.current = pageRatio
     setPage((current) => (current === index ? current : index))
   }, [])
 
@@ -214,7 +219,7 @@ export function Reader({
     (next: ReadingMode): void => {
       if (next === mode) return
       if (next === 'scroll') {
-        setScrollStart({ page, ratio: undefined })
+        setScrollStart({ page, pageRatio: scrollPageRatioRef.current })
       }
       setMode(next)
       setZoom(zoomByModeRef.current[next])
@@ -540,7 +545,7 @@ export function Reader({
           ref={scrollRef}
           pages={detail.pages}
           initialPage={scrollStart.page}
-          initialRatio={scrollStart.ratio}
+          initialPageRatio={scrollStart.pageRatio}
           jumpPage={jumpPage}
           jumpToken={jumpToken}
           zoom={zoom}
