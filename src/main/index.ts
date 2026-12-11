@@ -1,14 +1,63 @@
 import { app, BrowserWindow, Menu, nativeTheme, protocol } from 'electron'
-import { mkdirSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmdirSync
+} from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { registerImageProtocol } from './image-protocol'
 import { registerIpcHandlers } from './ipc'
 import { createStores } from './store'
 
-if (process.env.MANGASHELF_USER_DATA) {
-  mkdirSync(process.env.MANGASHELF_USER_DATA, { recursive: true })
-  app.setPath('userData', process.env.MANGASHELF_USER_DATA)
+// 便携模式：所有可写数据都放在应用同目录的 data 文件夹，不写系统用户目录。
+const legacyUserDataDir = join(app.getPath('appData'), app.getName())
+const appBaseDir = app.isPackaged ? dirname(app.getPath('exe')) : app.getAppPath()
+const dataDir = process.env.MANGASHELF_USER_DATA
+  ? resolve(process.env.MANGASHELF_USER_DATA)
+  : join(appBaseDir, 'data')
+
+mkdirSync(dataDir, { recursive: true })
+
+function removeEmptyLegacyDataDir(): void {
+  try {
+    if (
+      existsSync(legacyUserDataDir) &&
+      readdirSync(legacyUserDataDir).length === 0
+    ) {
+      rmdirSync(legacyUserDataDir)
+    }
+  } catch {
+    // 目录被占用或非空时忽略
+  }
 }
+
+// 首次升级时把旧的设置/进度复制进来，避免用户重新配置书架。
+for (const name of ['settings.json', 'progress.json', 'scan-cache.json']) {
+  const source = join(legacyUserDataDir, name)
+  const target = join(dataDir, name)
+  if (source === target || existsSync(target) || !existsSync(source)) continue
+  try {
+    copyFileSync(source, target)
+  } catch (error) {
+    console.warn(`[data] 迁移 ${name} 失败`, error)
+  }
+}
+
+app.setPath('userData', dataDir)
+app.setPath('sessionData', dataDir)
+
+const tempDir = join(dataDir, 'temp')
+const logsDir = join(dataDir, 'logs')
+const crashDumpsDir = join(dataDir, 'crashDumps')
+for (const dir of [tempDir, logsDir, crashDumpsDir]) {
+  mkdirSync(dir, { recursive: true })
+}
+app.setPath('temp', tempDir)
+app.setPath('logs', logsDir)
+app.setPath('crashDumps', crashDumpsDir)
+removeEmptyLegacyDataDir()
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -103,6 +152,7 @@ if (!gotSingleInstanceLock) {
   app
     .whenReady()
     .then(async () => {
+      removeEmptyLegacyDataDir()
       app.setAppUserModelId('com.local.mangashelf')
       nativeTheme.themeSource = 'dark'
       Menu.setApplicationMenu(null)
@@ -123,5 +173,9 @@ if (!gotSingleInstanceLock) {
 
   app.on('window-all-closed', () => {
     if (process.platform !== 'darwin') app.quit()
+  })
+
+  app.on('will-quit', () => {
+    removeEmptyLegacyDataDir()
   })
 }

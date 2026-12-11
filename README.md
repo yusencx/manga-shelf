@@ -121,6 +121,8 @@ npm run dist      # 生成 NSIS 安装包（release/*.exe）
 ## 隐私与安全说明
 
 1. 扫描只读取漫画库文件夹，不写回漫画文件。
-2. 设置和进度保存在 Electron 的 `userData/settings.json`、`progress.json`。
-3. 阅读进度在翻页后约 0.7 秒防抖保存，退出阅读时立即保存。
-4. 动画与阴影较多（书架卡片、阅读器渐变），如遇低配卡顿可减小预加载预算。
+2. 所有可写数据都保存在应用目录的 `data` 文件夹：`settings.json`、`progress.json`、`scan-cache.json`，以及封面缩略图 IndexedDB 和 Chromium 缓存。不会写到 `%APPDATA%`。
+3. 便携版和安装版的数据都在 `MangaShelf.exe` 所在目录；安装到哪个盘，数据就写到哪个盘。
+4. 首次运行会尝试从旧版 `%APPDATA%\manga-shelf` 复制 `settings.json`、`progress.json`、`scan-cache.json` 到新的 `data` 目录，之后不再使用旧目录。
+5. 阅读进度在翻页后约 0.7 秒防抖保存，退出阅读时立即保存。
+6. 动画与阴影较多（书架卡片、阅读器渐变），如遇低配卡顿可减小预加载预算。
