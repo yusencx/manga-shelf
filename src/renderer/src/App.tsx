@@ -442,6 +442,41 @@ export default function App() {
     [nextLoading, readerQueue, view]
   )
 
+  const openPreviousComic = useCallback(
+    async (finalProgress: ReadingProgress): Promise<void> => {
+      if (view.kind !== 'reader' || nextLoading) return
+      const currentPath = view.detail.summary.folderPath
+      setProgress((current) => ({ ...current, [currentPath]: finalProgress }))
+      try {
+        await api.saveProgress(currentPath, finalProgress)
+      } catch {
+        // 进度保存失败不阻塞切书
+      }
+
+      const index = readerQueue.findIndex((item) => item.folderPath === currentPath)
+      const previous = index > 0 ? readerQueue[index - 1] : undefined
+      if (!previous) return
+
+      setNextLoading(true)
+      try {
+        const detail = await api.getComic(previous.folderPath)
+        setProgress((current) => {
+          if (!(previous.folderPath in current)) return current
+          const updated = { ...current }
+          delete updated[previous.folderPath]
+          return updated
+        })
+        setView({ kind: 'reader', detail })
+        window.scrollTo({ top: 0 })
+      } catch (error) {
+        setNotice(errorMessage(error))
+      } finally {
+        setNextLoading(false)
+      }
+    },
+    [nextLoading, readerQueue, view]
+  )
+
   const readerIndex =
     view.kind === 'reader'
       ? readerQueue.findIndex(
@@ -449,6 +484,7 @@ export default function App() {
         )
       : -1
   const hasNext = readerIndex >= 0 && readerIndex < readerQueue.length - 1
+  const hasPrevious = readerIndex > 0
 
   const applySettings = useCallback(
     async (patch: Partial<Settings>): Promise<void> => {
@@ -545,10 +581,12 @@ export default function App() {
           settings={settings}
           initialProgress={progress[view.detail.summary.folderPath]}
           hasNext={hasNext}
+          hasPrevious={hasPrevious}
           nextLoading={nextLoading}
           onZoomChange={handleZoomChange}
           onSettingsChange={saveReaderSettings}
           onNext={(progressValue) => void openNextComic(progressValue)}
+          onPrevious={(progressValue) => void openPreviousComic(progressValue)}
           onClose={closeReader}
         />
       )}

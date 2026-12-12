@@ -19,10 +19,12 @@ interface ReaderProps {
   settings: Settings
   initialProgress?: ReadingProgress
   hasNext: boolean
+  hasPrevious: boolean
   nextLoading: boolean
   onZoomChange: (zoom: { paged: number; scroll: number }) => void
   onSettingsChange: (patch: Partial<Settings>) => void
   onNext: (progress: ReadingProgress) => void
+  onPrevious: (progress: ReadingProgress) => void
   onClose: (progress: ReadingProgress) => void
 }
 
@@ -80,10 +82,12 @@ export function Reader({
   settings,
   initialProgress,
   hasNext,
+  hasPrevious,
   nextLoading,
   onZoomChange,
   onSettingsChange,
   onNext,
+  onPrevious,
   onClose
 }: ReaderProps): React.JSX.Element {
   const total = detail.pages.length
@@ -404,6 +408,15 @@ export function Reader({
     void api.saveProgress(detail.summary.folderPath, progress).catch(() => undefined)
     onNext(progress)
   }, [buildProgress, detail.summary.folderPath, flushZoom, hasNext, nextLoading, onNext])
+
+  const goPreviousComic = useCallback((): void => {
+    if (!hasPrevious || nextLoading) return
+    flushZoom()
+    const progress: ReadingProgress = { ...buildProgress(), updatedAt: Date.now() }
+    progressRef.current = progress
+    void api.saveProgress(detail.summary.folderPath, progress).catch(() => undefined)
+    onPrevious(progress)
+  }, [buildProgress, detail.summary.folderPath, flushZoom, hasPrevious, nextLoading, onPrevious])
 
   useEffect(() => {
     const handleKeyUp = (event: KeyboardEvent): void => {
@@ -742,18 +755,42 @@ export function Reader({
         onMouseEnter={pauseHide}
         onMouseLeave={resumeHide}
       >
-        <span className="page-indicator">
-          {page + 1} / {total}
-        </span>
-        <div className="reader-zoom">
-          <ZoomControl
-            percent={Math.round(zoom * 100)}
-            onChange={applyZoomPercent}
-            onZoomOut={zoomOut}
-            onZoomIn={zoomIn}
-            canZoomOut={zoom > ZOOM_MIN}
-            canZoomIn={zoom < ZOOM_MAX}
-          />
+        <div className="reader-bottom-left">
+          <button
+            className="reader-icon-button reader-nav-arrow"
+            onClick={goPreviousComic}
+            disabled={!hasPrevious || nextLoading}
+            title={hasPrevious ? '上一本漫画' : '已经是第一本'}
+            aria-label="上一本漫画"
+            type="button"
+          >
+            <Icon name="chevronLeft" size={18} />
+          </button>
+          <span className="page-indicator">
+            {page + 1} / {total}
+          </span>
+        </div>
+        <div className="reader-bottom-right">
+          <div className="reader-zoom">
+            <ZoomControl
+              percent={Math.round(zoom * 100)}
+              onChange={applyZoomPercent}
+              onZoomOut={zoomOut}
+              onZoomIn={zoomIn}
+              canZoomOut={zoom > ZOOM_MIN}
+              canZoomIn={zoom < ZOOM_MAX}
+            />
+          </div>
+          <button
+            className="reader-icon-button reader-nav-arrow"
+            onClick={goNextComic}
+            disabled={!hasNext || nextLoading}
+            title={hasNext ? '下一本漫画' : '已经是最后一本'}
+            aria-label="下一本漫画"
+            type="button"
+          >
+            <Icon name="chevronRight" size={18} />
+          </button>
         </div>
       </footer>
     </div>

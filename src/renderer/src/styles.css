@@ -1476,6 +1476,29 @@ input[type="range"] {
   );
 }
 
+.reader-bottom-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.reader-bottom-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.reader-nav-arrow:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.reader-nav-arrow:disabled:hover {
+  background: transparent;
+  color: rgba(255, 255, 255, 0.66);
+}
+
 .reader-chrome.is-hidden {
   opacity: 0;
   pointer-events: none;
